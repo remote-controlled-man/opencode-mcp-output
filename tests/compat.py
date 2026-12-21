@@ -7,7 +7,7 @@ import unittest
 from . import driver, fixture
 
 
-def observe(names, mode="code", select=True, result="a", concurrent=False):
+def observe(names, mode="code", select=True, result="a", concurrent=False, deduplicate=False):
     calls = [(name, fixture.sample(name)[0], {}) for name in names]
     commands = {s: [sys.executable, "-I", fixture.__file__, s, "{receipt}"] for s in names}
     tools = [f"{s}.{t}" for s, t, _ in calls] if select else ["other.tool"]
@@ -16,7 +16,10 @@ def observe(names, mode="code", select=True, result="a", concurrent=False):
     if concurrent:
         ops = ", ".join(f"tools.{s}.{t}({{}})" for s, t, _ in calls)
         program = f"const [a,b] = await Promise.all([{ops}])\nreturn {result}"
-    receipts, output = driver.run(commands, calls, program if mode == "code" else None, {"tools": tools})
+    options = {"tools": tools}
+    if deduplicate:
+        options["deduplicate"] = tools
+    receipts, output = driver.run(commands, calls, program if mode == "code" else None, options)
     if sorted(receipts) != sorted(t for _, t, _ in calls):
         raise AssertionError(f"Wrong invocation receipts: {receipts}")
     images = [p["image_url"] for p in output if p["type"] == "input_image"]
@@ -48,6 +51,16 @@ class Compatibility(unittest.TestCase):
                                              json.dumps(data, sort_keys=True))
                             texts.remove(value)
                         self.assertEqual(texts, captions)
+
+    def test_deduplication(self):
+        _, value, parts = fixture.sample("diagram")
+        for mode in ("direct", "code"):
+            for enabled in (False, True):
+                with self.subTest(mode=mode, deduplicate=enabled):
+                    texts, images = observe(["diagram"], mode, deduplicate=enabled)
+                    self.assertEqual(images, [fixture.BLUE])
+                    self.assertEqual(driver.parse(texts.pop()), value)
+                    self.assertEqual(texts, [parts[2]] if enabled else [parts[0], parts[2]])
 
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")

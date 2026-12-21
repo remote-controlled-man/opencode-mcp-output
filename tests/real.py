@@ -78,7 +78,7 @@ def trials(case, root):
     raise ValueError(case)
 
 
-def observe(case, mode, enabled):
+def observe(case, mode, enabled, *, deduplicate=False):
     from . import driver
 
     with tempfile.TemporaryDirectory() as temp:
@@ -106,6 +106,8 @@ def observe(case, mode, enabled):
             commands[server] = [sys.executable, "-I", str(Path(__file__).resolve()), "{receipt}", server, *command]
         options = {"tools": [f"{s}.{t}" for s, t, _ in calls],
                    "allowMissingSchema": ["screen.take_screenshot", "pdf.pdf_render_pages"]}
+        if deduplicate:
+            options["deduplicate"] = options["tools"]
         receipts, output = driver.run(commands, calls, program if mode == "code" else None,
                                       options if enabled else None, setup)
         if first == "screen":

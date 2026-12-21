@@ -239,3 +239,78 @@ test("a program quoting a single plain string does not opt into extra text", () 
   after(outer)
   assert.deepEqual(outer, original)
 })
+
+test("direct deduplication is per tool and keeps the only complete copy inside JSON", () => {
+  const long = "文".repeat(256)
+  const short = "s".repeat(255)
+  const fields = { pages: [{ svg: long, caption: short }], [long + " key"]: 1 }
+  const parts = [text(long), image, text(short), text(long + " key"), text(long + " "), text("Read me")]
+  const tools = ["chart.render"]
+  const unselected = call("chart", "render", parts, fields)
+  createHook({ deduplicate: tools })(unselected)
+  assert.equal(unselected.result.content, parts)
+  for (const deduplicate of [undefined, true, ["chart.*"], ["other.render"]]) {
+    const e = call("chart", "render", parts, fields)
+    createHook({ tools, deduplicate })(e)
+    assert.deepEqual(e.result.content, [...parts, text(JSON.stringify(fields))])
+  }
+  const after = createHook({ tools, deduplicate: tools })
+  const e = call("chart", "render", parts, fields)
+  after(e)
+  assert.equal(e.result.output, fields)
+  assert.deepEqual(e.result.content, [...parts.slice(1), text(JSON.stringify(fields))])
+  after(e)
+  assert.deepEqual(e.result.content, [...parts.slice(1), text(JSON.stringify(fields))])
+  const mirror = text(JSON.stringify(fields, null, 2))
+  const mirrored = call("chart", "render", [mirror, text(long), image], fields)
+  after(mirrored)
+  assert.deepEqual(mirrored.result.content, [mirror, image])
+})
+
+test("Code Mode compares inside one call and keeps labels for captionless files", () => {
+  const tools = ["graph.plot", "docs.page"]
+  const after = createHook({ tools, deduplicate: tools })
+  const svg = '<svg title="图表">\n'.repeat(32)
+  const blue = { ...image, uri: "data:image/png;base64,BBBB" }
+  const graph = call("graph", "plot", [text(svg), image], { formats: [{ svg }] })
+  const docs = call("docs", "page", [text(svg), text("Note"), blue], { notice: "Note" })
+  function finish(e, tool) {
+    e.codemode = true
+    const original = structuredClone(e.result)
+    after(e)
+    assert.deepEqual(e.result.content, original.content)
+    assert.deepEqual(e.result.output, original.output)
+    return { tool, status: "completed", metadata: e.result.metadata }
+  }
+  const first = finish(graph, tools[0])
+  const second = finish(docs, tools[1])
+  const single = execute(first, graph.result.output)
+  single.result.content.pop()
+  after(single)
+  assert.deepEqual(single.result.content, [text(JSON.stringify(graph.result.output)), image])
+  const values = [docs.result.output, graph.result.output]
+  const batch = execute(first, values)
+  batch.result.metadata.toolCalls.push(second)
+  batch.result.content[2] = blue
+  after(batch)
+  assert.deepEqual(batch.result.content, [
+    text("result[0] · docs.page · files 2"), text(svg), text("Note"),
+    text("result[1] · graph.plot · files 1"), text(JSON.stringify(values)), image, blue,
+  ])
+})
+
+test("retain annotations and non-identical text even when a plain copy can be removed", () => {
+  const tools = ["notes.read"]
+  const long = "keep context ".repeat(24)
+  const tagged = { ...text(long), annotations: { audience: ["user"] } }
+  const parts = [tagged, text(long.slice(0, -1)), text(long), image]
+  const value = { body: long }
+  const after = createHook({ tools, deduplicate: tools })
+  const direct = call("notes", "read", parts, value)
+  after(direct)
+  assert.deepEqual(direct.result.content, [tagged, parts[1], image, text(JSON.stringify(value))])
+  const nested = call("notes", "read", parts, value)
+  nested.codemode = true
+  after(nested)
+  assert.deepEqual(nested.result.metadata.mcpOutputProbe.texts, [long, parts[1].text])
+})

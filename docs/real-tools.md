@@ -1,6 +1,6 @@
 # Associating screenshots, document pages and charts in OpenCode
 
-21 December 2026 UTC · Experimental plugin · OpenCode 2.6.6
+21 December 2026 UTC · OpenCode 2.6.6 · Default settings and optional deduplication
 
 [Setup](../README.md) · [Study on a fixed fixture](https://github.com/remote-controlled-man/mcp-output-probe/blob/v0.2.0/examples/typed.md)
 
@@ -12,7 +12,7 @@ modified. The model provider was a local scripted Responses endpoint.
 
 ## What each server supplied
 
-The single-tool matrix covers 20 runs. Each row used Direct and Code Mode, each with
+The default single-tool matrix covers 20 runs. Each row used Direct and Code Mode, each with
 the plugin absent and then enabled. “Text” means an independent block.
 “JSON” means the entire structured object serialized as text. For PNGs
 we compared each outgoing data URL to the MIME type and base64 payload
@@ -35,8 +35,9 @@ structured data to those replies.
 The chart object already contains the SVG string and Chrome's object
 already contains the caption. Restoring separate blocks can repeat this
 information and increase token use. In the sample chart, restoring the
-standalone SVG added 3,326 characters. If the consumer can use the embedded
-field directly, leaving the plugin off for that tool may be preferable.
+standalone SVG added 3,326 characters. The [deduplication trials](token-cost.md)
+compare the default with an explicit opt-in that retains the embedded
+field and PNG and omits the standalone SVG.
 
 ## Matching more than one call
 
@@ -145,3 +146,24 @@ The harness verifies the scripted arguments or program and the received
 content. No model inference, personal browsing session or private document
 is involved. Font and browser differences can change PNG bytes across
 machines, so each trial checks its own server response.
+
+### Rerun the deduplication comparison
+
+Keep the same PATH and tools. From the checkout, run the following to
+compare the v0.1.0 plugin, current defaults and enabled deduplication.
+
+```sh
+git clone --depth 1 --branch v0.1.0 https://github.com/remote-controlled-man/opencode-mcp-output.git "$deps/baseline"
+DEDUP_BASELINE_DIR="$deps/baseline" OPENCODE_EXPECT_VERSION=2.6.6 \
+  python3 -B -m tests.dedup > "$deps/observed.json"
+diff -u evidence/deduplication.json "$deps/observed.json"
+```
+
+The [harness](../tests/dedup.py) runs 13 cases three times and fails
+if the old and current defaults differ, the invoked tools' schemas or
+replies change, or any outgoing difference goes beyond removing the
+expected standalone SVGs. Omit `DEDUP_BASELINE_DIR` for a two-way
+comparison on the current checkout. The final diff checks against the
+published host's fingerprints. Platform-specific image bytes can cause
+this diff to change even when the within-host comparisons pass. See
+[the counting method](token-cost.md#method) for offline verification.

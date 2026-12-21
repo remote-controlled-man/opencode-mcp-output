@@ -10,8 +10,9 @@ return-shape change would affect existing programs and retained metadata.
 | Requirement | Check |
 | --- | --- |
 | R1. Change only named successful tools and preserve typed returns. | Test unselected names, missing schemas, errors and object identity in the [hook tests](../tests/adapter.test.mjs). |
-| R2. Deliver separate text, files and JSON where the server supplied them. | Compare matched client requests with [real tool replies](real-tools.md) and verify PNG bytes. |
+| R2. By default, deliver separate text, files and JSON where the server supplied them. | Compare matched client requests with [real tool replies](real-tools.md) and verify PNG bytes. |
 | R3. Avoid guessing across calls and leave projections intact. | Exercise reversed order, repeated values, duplicate images, missing rows and partial returns in [compatibility tests](../tests/compat.py). |
+| R4. When enabled, omit only exact long standalone copies within a single result. | Test the length boundary, whitespace, annotations, unrelated calls, and [observed output changes](token-cost.md). |
 
 ## Contract
 
@@ -22,7 +23,7 @@ turns the server reply into a JavaScript value and text or file blocks.
 state, result shape and schema. Without a schema, the name needs a second
 explicit opt-in. It never reads or changes server permissions.
 
-- **Direct** preserves content and appends serialized JSON unless a
+- **Direct** preserves content by default and appends serialized JSON unless a
   complete text block already parses to the same value. Key order and
   formatting do not affect this mirror check.
 - **Nested Code Mode** keeps non-mirror captions, the tool name, a flag
@@ -40,6 +41,31 @@ The batch check compares the exact compact JSON that OpenCode returns.
 Formatting, key reordering inside a result, truncation and logs can
 prevent a match. Equal bytes do not prove which program produced them.
 Only ordinary JSON values representable in JavaScript are in scope.
+
+## Optional deduplication
+
+`deduplicate` names a subset of selected tools. The existing schema
+checks still apply. For each eligible structured call the hook collects
+text blocks at least 256 UTF-16 code units long (`String.length`). A
+`JSON.stringify` replacer records which candidates occur as complete
+string values, including inside arrays. It returns every value unchanged.
+No comparison crosses call boundaries. Keys, trimmed text, substrings
+and visually similar strings cannot trigger a match.
+
+Direct omits the matching plain text blocks and keeps a complete JSON
+representation. Code Mode skips copying those captions to metadata.
+It leaves the nested result alone. Call and file digests still travel
+with each row, so a chart with no remaining caption gets its batch
+label. A text block with extra enumerable fields is ineligible for
+this filter. In Code Mode the existing caption mechanism only restores
+text, without recreating source annotations. Plain string returns skip
+deduplication even if a batch later serializes them.
+
+This rule avoids guessing semantic equivalence and requires no runtime
+tokenizer. It cannot tell whether a repeated warning needs emphasis or
+whether a consumer depends on a block's position. Keep such tools out
+of `deduplicate`. The cutoff protects short captions and makes no promise
+about token length. See [measurements and limitations](token-cost.md).
 
 ## Why use call metadata?
 

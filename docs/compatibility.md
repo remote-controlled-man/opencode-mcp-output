@@ -1,23 +1,23 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each version gets 12 trials using three stdio tools.
+Responses endpoint. Each supported version gets 16 trials using four stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
-| 2.4.6 | Pass | Missing captions and batch labels | 9/12, unsupported |
-| 2.5.0 | Pass | Pass | 12/12 |
-| 2.5.1 | Pass | Pass | 12/12 |
-| 2.6.0 | Pass | Pass | 12/12 |
-| 2.6.6 | Pass | Pass | 12/12 |
+| 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
+| 2.5.0 | Pass | Pass | 16/16 |
+| 2.5.1 | Pass | Pass | 16/16 |
+| 2.6.0 | Pass | Pass | 16/16 |
+| 2.6.6 | Pass | Pass | 16/16 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
 binary ran. We make no compatibility claim for untested releases.
 The compatibility cases are separate from the
-[26 real server observations](real-tools.md), which use 2.6.6.
+[real server trials](real-tools.md), which use 2.6.6.
 
 ## What the tests catch
 
@@ -27,6 +27,9 @@ The compatibility cases are separate from the
 - Four Code Mode trials cover returning only selected fields, repeated
   structured values, duplicate files, and concurrent calls whose results
   return in reverse order.
+- Four trials compare default and deduplicated output on both routes.
+  They require a unique warning, a nested source string and the same
+  PNG, with the standalone source omitted only when enabled.
 - `npm test` separately checks the hook and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -35,8 +38,7 @@ did not contain it. [The 2.4.6 implementation](https://github.com/anomalyco/open
 collects files and returns the tool value. [Version 2.5.0](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/codemode/tool.ts#L778-L794)
 also copies metadata to each call row, subject to a size budget. A
 cross-session lookup would risk matching unrelated calls. Use a tested
-release for Code Mode. Running the same suite on 2.4.6 reports three
-failures, including both selected single tools.
+release for Code Mode. We did not rerun the expanded suite on 2.4.6.
 
 ## Run one version
 
@@ -58,7 +60,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Five test methods cover the 12
+an unpacked plugin to test that copy. Six test methods cover the 16
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

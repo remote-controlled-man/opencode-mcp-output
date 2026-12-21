@@ -3,7 +3,8 @@
     {
       "package": "./opencode-mcp-output",
       "options": {
-        "tools": ["chart.render_echart"]
+        "tools": ["chart.render_echart"],
+        "deduplicate": ["chart.render_echart"]
       }
     }
   ],

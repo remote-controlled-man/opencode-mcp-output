@@ -26,3 +26,21 @@ class TokenAccounting(unittest.TestCase):
         rows[0]["replies"][0]["result"]["content"][0]["text"] = "different"
         with self.assertRaises(ValueError):
             compare(rows, len)
+
+    def test_deduplication_records_and_unexpected_changes(self):
+        from .cost import savings
+
+        root = Path(__file__).resolve().parents[1] / "evidence"
+        rows = json.loads((root / "real-tools.json").read_text(encoding="utf-8"))
+        records = json.loads((root / "deduplication.json").read_text(encoding="utf-8"))
+        results = savings(rows, records, len)
+        self.assertEqual(len(results), 13)
+        self.assertEqual(sum(saved > 0 for _, _, _, _, saved in results), 5)
+        self.assertEqual(sum(saved == 0 for _, _, _, _, saved in results), 8)
+        for invalid in (records[:-1], records + [records[0]]):
+            with self.assertRaises(ValueError):
+                savings(rows, invalid, len)
+        for field in ("replies_sha256", "before_sha256", "after_sha256", "removed"):
+            bad = {**records[0], field: [1] if field == "removed" else "changed"}
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                savings(rows, [bad, *records[1:]], len)

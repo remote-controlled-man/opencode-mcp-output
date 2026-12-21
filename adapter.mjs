@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
 const fingerprint = (json) => createHash("sha256").update(json).digest("hex")
+const MIN_REPEAT_LENGTH = 256
 
 function isMirror(value, output) {
   try {
@@ -75,6 +76,7 @@ function restoreText(event, tools) {
 export function createHook(options = {}) {
   const tools = new Set(Array.isArray(options?.tools) ? options.tools.filter(t => typeof t === "string") : [])
   const allowMissingSchema = new Set(Array.isArray(options?.allowMissingSchema) ? options.allowMissingSchema : [])
+  const deduplicate = new Set(Array.isArray(options?.deduplicate) ? options.deduplicate : [])
   return (event) => {
     if (event.status !== "completed" || !event.result) return
     if (event.tool === "execute" && !event.codemode) return restoreText(event, tools)
@@ -89,23 +91,35 @@ export function createHook(options = {}) {
     if (!plain && (!result.output || typeof result.output !== "object")) return
     if (!Array.isArray(result.content) || !result.content.length) return
     if (result.content.some((part) => part?.type !== "text" && part?.type !== "file")) return
+    const blocks = result.content.filter(part => part.type === "text")
+    const texts = blocks.map(part => part.text)
+    if (!texts.every(t => typeof t === "string")) return
+    if (plain && texts.join("\n") !== result.output) return
+    // Match values in this call's serialization only. Keys and substrings never match.
+    const candidates = new Set(!plain && deduplicate.has(tool)
+      ? texts.filter(text => text.length >= MIN_REPEAT_LENGTH) : [])
+    const embedded = new Set()
     let json
     try {
-      json = JSON.stringify(result.output)
+      json = JSON.stringify(result.output, candidates.size ? (_, value) => {
+        if (candidates.has(value)) embedded.add(value)
+        return value
+      } : undefined)
     } catch {
       // Other hooks can supply values that are not MCP JSON.
       return
     }
     if (typeof json !== "string") return
-    const texts = result.content.filter((part) => part.type === "text").map((part) => part.text)
-    if (!texts.every(t => typeof t === "string")) return
-    if (plain && texts.join("\n") !== result.output) return
-    const captions = plain ? texts : texts.filter((text) => !isMirror(text, result.output))
+    // A block with annotations can carry information absent from the string.
+    const keep = part => part.type !== "text" || !embedded.has(part.text)
+      || Object.keys(part).some(key => key !== "type" && key !== "text")
     if (event.codemode) {
       if (result.metadata?.mcpOutputProbe !== undefined) return
       // Keep the object available to the program. Correlate via its own row, never a global cache.
       const files = result.content.filter(part => part.type === "file")
       if (!files.every(file => typeof file.uri === "string")) return
+      const captions = plain ? texts : blocks.filter(keep).map(part => part.text)
+        .filter(text => !isMirror(text, result.output))
       const saved = {
         tool, plain, texts: captions, digest: fingerprint(json),
         files: files.map(file => fingerprint(file.uri)),
@@ -113,7 +127,9 @@ export function createHook(options = {}) {
       event.result = { ...result, metadata: { ...result.metadata, mcpOutputProbe: saved } }
       return
     }
-    if (captions.length !== texts.length) return
-    event.result = { ...result, content: [...result.content, { type: "text", text: json }] }
+    const content = result.content.filter(keep)
+    if (!texts.some(text => isMirror(text, result.output))) content.push({ type: "text", text: json })
+    else if (content.length === result.content.length) return
+    event.result = { ...result, content }
   }
 }

@@ -10,14 +10,17 @@ select, and leaves the JavaScript return value and MCP server unchanged.
 A chart illustrates why this matters. With the same ECharts tool reply,
 OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 
-| Route | Without the plugin | With the plugin |
-| --- | --- | --- |
-| Direct | SVG text and PNG | SVG text, PNG and JSON |
-| Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG |
+| Route | Without the plugin | Default plugin | With `deduplicate` |
+| --- | --- | --- | --- |
+| Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
+| Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**Check the cost first.** This chart already contained the SVG in a JSON
-field. The separate SVG block cost an extra **1,185 text tokens** in Code
-Mode. If the nested field is enough, leave the tool off the list.
+**New in v0.2.0.** Opt in per tool to omit long standalone copies of
+strings already in its JSON. The sample chart went from 2,477 to **1,292
+text tokens** on both routes, with the complete SVG still in `svg` and
+the native PNG unchanged. Standalone screenshots and PDF calls saved
+zero. These counts compare two plugin configurations using `o200k_base`.
+
 [Token measurements](docs/token-cost.md) · [Real tool experiments](docs/real-tools.md) · [Compatibility](docs/compatibility.md)
 
 ## Install
@@ -28,7 +31,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.1.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.2.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -56,14 +59,38 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.1.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.2.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
+
+## Deduplicate long text
+
+Existing configurations keep the same behavior. To enable deduplication
+for a chart, set the plugin's `options` to the following.
+
+```json
+{
+  "tools": ["chart.render_echart"],
+  "deduplicate": ["chart.render_echart"]
+}
+```
+
+Both lists require exact names. A plain text block must be at least
+256 UTF-16 code units long and equal an entire string value in **that
+call's** JSON, including whitespace. A short caption, a partial match,
+a block with extra fields or text found only in another call stays.
+The plugin keeps file labels even when it omits a chart's standalone SVG.
+It never shortens a JSON field. No tokenizer runs in the plugin.
+
+Use this option when consumers can read the field directly. Leave it off
+if a separate block, its placement or its repetition matters. Remove
+`deduplicate` and restart to restore the default.
 
 ## Try it with an actual chart
 
 The [example configuration](examples/opencode.json) includes a pinned
-ECharts MCP server and the local plugin. It needs Node.js and npm. Review
+ECharts MCP server and the local plugin with deduplication enabled.
+It needs Node.js and npm. Review
 it before merging it into a project. From the project directory, install
 the example server once before starting OpenCode.
 
@@ -97,9 +124,9 @@ const chart = await tools.chart.render_echart({
 return chart
 ```
 
-In Direct mode, the plugin appends JSON text only if an entire text block
-does not already encode the same value. In Code Mode, returning the complete
-object lets the plugin restore the original text. Returning only
+In Direct mode, the plugin appends JSON text unless a text block already
+encodes the same value. In Code Mode, returning the complete
+object lets the plugin restore the remaining captions. Returning only
 `chart.width` leaves that projection alone. Native files remain in place.
 
 ### Several results

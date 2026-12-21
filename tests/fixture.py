@@ -1,4 +1,4 @@
-"""Three local MCP tools with different data shapes and block ordering."""
+"""Local MCP tools with different data shapes and block ordering."""
 
 import json
 from pathlib import Path
@@ -9,6 +9,9 @@ BLUE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAI
 
 
 def sample(server):
+    if server == "diagram":
+        source = 'graph "图"\n' * 40
+        return "draw", {"parts": [{"source": source}]}, [source, BLUE, "Draft. Check the labels."]
     if server == "weather":
         return "now", {"celsius": 15}, ["Cloudy", BLUE]
     if server == "catalog":
