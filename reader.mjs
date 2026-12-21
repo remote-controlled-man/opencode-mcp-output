@@ -1,0 +1,150 @@
+import { createHash } from "node:crypto"
+import { restoreFullText } from "./restore.mjs"
+import { createHook } from "./adapter.mjs"
+
+const NAME = "mcp_output_read"
+const description = 'Read JSON Pointer ("" for all). For an array slice give zero-based start and count together. For chunk replies concatenate json in order, passing next as chunk until null.'
+const input = {
+  type: "object", required: ["ref", "path"], additionalProperties: false,
+  properties: {
+    ref: { type: "string" }, path: { type: "string" },
+    chunk: { type: "integer", minimum: 0 },
+    start: { type: "integer", minimum: 0 }, count: { type: "integer", minimum: 1 },
+  },
+}
+
+function reference({ sessionID, agent }, id, tool, text) {
+  return createHash("sha256").update(JSON.stringify([sessionID, agent, id, tool, text])).digest("base64url").slice(0, 16)
+}
+
+function pointer(value, path) {
+  if (path === "") return value
+  if (typeof path !== "string" || !path.startsWith("/") || /~(?![01])/.test(path)) {
+    throw new Error("Invalid JSON Pointer")
+  }
+  for (const token of path.slice(1).split("/")) {
+    const key = token.replaceAll("~1", "/").replaceAll("~0", "~")
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key) ||
+        (Array.isArray(value) && !/^(0|[1-9][0-9]*)$/.test(key))) {
+      throw new Error("JSON Pointer not found")
+    }
+    value = value[key]
+  }
+  return value
+}
+
+function select(data, {path, start, count}) {
+  const value = pointer(data, path)
+  if (start === undefined && count === undefined) return value
+  if (!Array.isArray(value) || !Number.isSafeInteger(start) || start < 0 ||
+      !Number.isSafeInteger(count) || count < 1) throw new Error("Invalid array range")
+  return value.slice(start, start + count)
+}
+
+function encode(value, chunk) {
+  const text = JSON.stringify(value)
+  if (chunk === undefined && value?.$mcpOutput !== "chunk" && Buffer.byteLength(text) <= 16000) return text
+  if (chunk === undefined) chunk = 0
+  const parts = text.match(/.{1,2048}/gsu)
+  if (!Number.isSafeInteger(chunk) || chunk < 0 || chunk >= parts.length) throw new Error("Invalid chunk")
+  const json = parts[chunk]
+  const next = chunk + 1 < parts.length ? chunk + 1 : null
+  return JSON.stringify({ $mcpOutput: "chunk", json, next })
+}
+
+function directory(ref, data) {
+  const fields = Object.fromEntries(Object.entries(data).map(([k, v]) =>
+    [k, Array.isArray(v) ? v.length : v === null ? "null" : typeof v]))
+  return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning })
+}
+
+export async function setup(ctx) {
+  const { tools, onDemand } = ctx.options ?? {}
+  const selected = new Set(Array.isArray(onDemand) && Array.isArray(tools)
+    ? onDemand.filter(t => typeof t === "string" && tools.includes(t)) : [])
+  if (!selected.size) {
+    await ctx.tool.hook("execute.after", createHook(ctx.options))
+    return
+  }
+  function mark(event, tool, index, compact) {
+    const { result } = event
+    if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
+    const text = result.content[index].text
+    if (text.length < 512 || !event.sessionID || !event.agent || !event.id) return
+    const ref = reference(event, event.id, tool, text)
+    event.result = { ...result, metadata: { ...result.metadata, mcpOutputRead: { tool, index, ref, compact } } }
+  }
+  await ctx.tool.hook("execute.after", createHook(ctx.options, mark))
+
+  async function records(scope) {
+    const rows = new Map()
+    const seen = new Set()
+    for (const message of await ctx.session.context({sessionID: scope.sessionID})) {
+      if (message.type !== "assistant" || message.agent !== scope.agent) continue
+      for (const part of message.content) {
+        if (part.type !== "tool" || part.state.status !== "completed") continue
+        if (seen.has(part.id)) {
+          rows.delete(part.id)
+          continue
+        }
+        seen.add(part.id)
+        const { metadata, content } = part.state
+        const mark = metadata?.mcpOutputRead
+        if (!mark || metadata.truncated || !selected.has(mark.tool) || !Array.isArray(content)) continue
+        const text = content[mark.index]?.text
+        if (!text || reference(scope, part.id, mark.tool, text) !== mark.ref) continue
+        try {
+          const saved = JSON.parse(text)
+          const data = mark.compact ? restoreFullText(saved) : saved
+          if (!data || typeof data !== "object" || Object.hasOwn(data, "$mcpOutput")) continue
+          const view = directory(mark.ref, data)
+          if (text.length - view.length >= 512) rows.set(part.id, { ...mark, text, data, view })
+        } catch {
+          // Unknown or damaged records must not prevent a normal request.
+        }
+      }
+    }
+    return rows
+  }
+  await ctx.tool.transform(editor => {
+    if (editor.get(NAME)) return
+    editor.add({ name: NAME, options: { codemode: false }, input, description,
+      async execute(args, scope) {
+        for (const row of (await records(scope)).values()) {
+          if (row.ref === args.ref) return { content: encode(select(row.data, args), args.chunk) }
+        }
+        throw new Error("Unavailable result")
+      },
+    })
+  })
+  await ctx.session.hook("context", async request => {
+    if (request.tools[NAME]?.description !== description) return
+    let rows
+    try {
+      rows = await records(request)
+    } catch {
+      delete request.tools[NAME]
+      return
+    }
+    let shown = false
+    for (const message of request.messages) {
+      if (message.role !== "tool") continue
+      for (const part of message.content) {
+        const row = rows.get(part.id)
+        if (!row || part.type !== "tool-result") continue
+        if (part.result.type === "text" && part.result.value === row.text) {
+          part.result = { ...part.result, value: row.view }
+          shown = true
+        } else if (part.result.type === "content") {
+          const value = part.result.value.slice()
+          const block = value[row.index]
+          if (block?.type !== "text" || block.text !== row.text) continue
+          value[row.index] = { ...block, text: row.view }
+          part.result = { ...part.result, value }
+          shown = true
+        }
+      }
+    }
+    if (!shown) delete request.tools[NAME]
+  })
+}

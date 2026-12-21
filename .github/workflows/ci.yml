@@ -33,6 +33,9 @@ jobs:
           diff -u docs/token-tables.md "$RUNNER_TEMP/tokens.md"
           python3 -m tests.longtext.measure > "$RUNNER_TEMP/longtext.md"
           diff -u docs/longtext-tables.md "$RUNNER_TEMP/longtext.md"
+          python3 -m unittest -v tests.longtext.test_demand
+          python3 -m tests.longtext.account > "$RUNNER_TEMP/demand.md"
+          diff -u docs/demand-tables.md "$RUNNER_TEMP/demand.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

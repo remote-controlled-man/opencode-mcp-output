@@ -1,6 +1,6 @@
 # How the plugin matches results
 
-One hook handles both Direct and Code Mode. The design assumes one
+One execution hook handles both Direct and Code Mode. The design assumes one
 OpenCode process owns execution. There is no service, persistent plugin
 database or background worker. The design is worth recording because a
 return-shape change would affect existing programs and retained metadata.
@@ -83,6 +83,26 @@ and compares the recovered object to the input before using the view.
 It saves no original in a side cache. The length gate measures net UTF-16
 units saved against compact JSON. It cannot guarantee token savings.
 See [the format, controls and recovery costs](internal.md).
+
+## On-demand reads
+
+The [reader](../reader.mjs) reuses the validated single-result index.
+The execution hook marks that block in call metadata with a tool name,
+position, codec flag and a short digest binding the session, agent,
+call ID, tool and exact text. It stores no second copy. The session
+context hook checks the retained message and current request before
+substituting a directory. Reference checks are for correlation. The host
+supplies the session and agent for every read. Model arguments cannot
+choose those values. The reader searches only the active context and
+checks the current opt-in again. It never reruns the source tool.
+
+The tool transform skips occupied names. Only a request that exposes the
+reader and has an eligible block gets the substitution. Missing tools,
+lookup failures, ambiguous call IDs, changed blocks and truncated rows
+leave ordinary delivery in place. Disabling the option restores the
+previous request shape without migrating session data. Context scans
+and restoration take time proportional to the history and data inspected.
+The [study](on-demand.md) covers the added requests and retention limits.
 
 ## Why use call metadata?
 

@@ -54,7 +54,7 @@ function groupedCaptions(json, files, records) {
   if (!positions.size) return texts
 }
 
-function restoreText(event, tools, compact) {
+function restoreText(event, tools, compact, mark) {
   const { content, metadata } = event.result
   const calls = metadata?.toolCalls
   if (metadata?.error || !Array.isArray(calls) || !calls.length) return
@@ -78,20 +78,22 @@ function restoreText(event, tools, compact) {
       return
     }
   }
-  if (!texts?.length && !view) return
+  if (!texts?.length && !view && !mark) return
+  if (!texts) return
   const captions = texts.map((text) => ({ type: "text", text }))
   const parts = view ? [{ ...content[0], text: view }, ...content.slice(1)] : content
   event.result = { ...event.result, content: [...captions, ...parts] }
+  if (records.length === 1 && plainBlock(content[0])) mark?.(event, records[0].tool, captions.length, !!view)
 }
 
-export function createHook(options = {}) {
+export function createHook(options = {}, mark) {
   const tools = new Set(Array.isArray(options?.tools) ? options.tools.filter(t => typeof t === "string") : [])
   const allowMissingSchema = new Set(Array.isArray(options?.allowMissingSchema) ? options.allowMissingSchema : [])
   const deduplicate = new Set(Array.isArray(options?.deduplicate) ? options.deduplicate : [])
   const compact = new Set(Array.isArray(options?.compactFullText) ? options.compactFullText : [])
   return (event) => {
     if (event.status !== "completed" || !event.result) return
-    if (event.tool === "execute" && !event.codemode) return restoreText(event, tools, compact)
+    if (event.tool === "execute" && !event.codemode) return restoreText(event, tools, compact, mark)
     const { info, result } = event
     const server = info?.options?.namespace
     if (!server || typeof info.name !== "string" || event.tool !== info.id) return
@@ -141,12 +143,18 @@ export function createHook(options = {}) {
     const content = result.content.filter(keep)
     const mirrors = blocks.filter(block => isMirror(block.text, result.output))
     const view = compact.has(tool) && compactFullText(result.output, json)
+    let index
     if (!mirrors.length) {
       if (view && texts.includes(view)) return
+      index = content.length
       content.push({ type: "text", text: view || json })
-    } else if (view && mirrors.length === 1 && plainBlock(mirrors[0])) {
-      content[content.indexOf(mirrors[0])] = { type: "text", text: view }
-    } else if (content.length === result.content.length) return
-    event.result = { ...result, content }
+    } else if (mirrors.length === 1 && plainBlock(mirrors[0])) {
+      index = content.indexOf(mirrors[0])
+      if (view) content[index] = { type: "text", text: view }
+    }
+    if (!mirrors.length || content.length !== result.content.length || (view && index !== undefined)) {
+      event.result = { ...result, content }
+    }
+    if (index !== undefined) mark?.(event, tool, index, !!view)
   }
 }

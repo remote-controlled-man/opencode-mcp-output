@@ -1,0 +1,145 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { setup } from "../reader.mjs"
+
+const scope = { sessionID: "one", agent: "build" }
+const tool = "docs.extract"
+const pages = [{ text: "开始".repeat(600) }, { text: "end" }]
+const value = { pages, full_text: pages.map(p => p.text).join("\n"), warning: "partial" }
+
+// Exercise the SDK hooks and registered tool through their public argument shapes.
+async function client(options = {}, history = []) {
+  const hooks = {}
+  let reader
+  const hook = async (name, fn) => { hooks[name] = fn }
+  await setup({
+    options: { tools: [tool], onDemand: [tool], ...options },
+    tool: { hook, transform: fn => fn({ get: () => undefined, add: t => { reader = t } }) },
+    session: { hook, context: async () => history },
+  })
+  function record(data = value, id = "call") {
+    const e = { ...scope, id, tool: "docs_extract", status: "completed",
+      info: { id: "docs_extract", name: "extract", options: { namespace: "docs" }, output: {type: "object"} },
+      result: { output: data, content: [{ type: "text", text: JSON.stringify(data) }] } }
+    hooks["execute.after"](e)
+    const state = { ...e.result, status: "completed" }
+    history.push({ type: "assistant", agent: scope.agent, content: [{ id, name: e.tool, type: "tool", state }] })
+    return state
+  }
+  async function request(who = scope, tools = { mcp_output_read: reader }) {
+    const messages = history.map(m => ({ role: "tool", content: m.content.map(({id,name,state}) =>
+      ({ id, name, type: "tool-result", result: {type: "text", value: state.content[0].text} })) }))
+    await hooks.context?.({ ...who, tools, messages })
+    return { tools, results: messages.map(m => JSON.parse(m.content[0].result.value)) }
+  }
+  const read = async (args, who = scope) => JSON.parse((await reader.execute(args, who)).content)
+  return { history, record, request, read, reader }
+}
+
+test("the model sees a directory, the session keeps the complete value and a fresh reader can retrieve it", async () => {
+  const c = await client()
+  const state = c.record()
+  const { results: [view] } = await c.request()
+  assert.equal(view.$mcpOutput, "mcp_output_read")
+  assert.equal(view.fields.pages, 2)
+  assert.equal(view.warning, "partial")
+  assert.equal(state.output, value)
+  assert.deepEqual(JSON.parse(state.content[0].text), value)
+  const resumed = await client({}, c.history)
+  assert.deepEqual(await resumed.read({ref: view.ref, path: ""}), value)
+})
+
+test("JSON Pointers preserve literal keys, scalars and null without walking inherited properties", async () => {
+  const c = await client()
+  c.record({ ...value, "a/b": { "~": false, "": null }, ["__proto__"]: 7 })
+  const {results: [{ref}]} = await c.request()
+  assert.equal(await c.read({ref, path: "/pages/1/text"}), "end")
+  assert.equal(await c.read({ref, path: "/a~1b/~0"}), false)
+  assert.equal(await c.read({ref, path: "/a~1b/"}), null)
+  assert.equal(await c.read({ref, path: "/__proto__"}), 7)
+  for (const path of [undefined, "pages", "/pages/01", "/pages/length", "/toString", "/~2", "/warning/0"]) {
+    await assert.rejects(c.read({ref, path}), /pointer/i)
+  }
+})
+
+test("array ranges are zero based and do not silently coerce invalid offsets", async () => {
+  const c = await client()
+  c.record()
+  const {results: [{ref}]} = await c.request()
+  const read = params => c.read({ref, path: "/pages", ...params})
+  assert.deepEqual(await read({start: 1, count: 10}), [{text: "end"}])
+  assert.deepEqual(await read({start: 2, count: 1}), [])
+  for (const params of [{start: 0}, {count: 3}, {start: 0, count: 0}, {start: -1, count: 1},
+    {start: 0, count: 0.5}, {start: "1", count: 1}, {path: "", start: 0, count: 1}]) {
+    await assert.rejects(read(params), /range/)
+  }
+})
+
+test("the directory covers the original even with full_text compaction, and is scoped to the stored call", async () => {
+  const c = await client({compactFullText: [tool]})
+  const state = c.record()
+  assert.equal(JSON.parse(state.content[0].text).$mcpOutput, "full_text/v1")
+  const {results: [{ref}]} = await c.request()
+  assert.deepEqual(await c.read({ref, path: ""}), value)
+  for (const who of [{...scope, sessionID: "two"}, {...scope, agent: "plan"}]) {
+    await assert.rejects(c.read({ref, path: ""}, who), /Unavailable/)
+  }
+  state.content[0].text = JSON.stringify({ other: true })
+  await assert.rejects(c.read({ref, path: ""}), /Unavailable/)
+})
+
+test("do not offer a reference or pay for the reader on short, truncated, hidden or disabled results", async () => {
+  for (const data of [{tiny:true}, {...value, $mcpOutput: "other"}]) {
+    const c = await client()
+    c.record(data)
+    assert.deepEqual(await c.request(), {results:[data], tools:{}})
+  }
+  const c = await client()
+  const state = c.record()
+  assert.deepEqual((await c.request(scope, {})).results, [value])
+  state.metadata.truncated = true
+  assert.deepEqual(await c.request(), {results:[value], tools:{}})
+  const off = await client({onDemand: ["other.tool"]})
+  assert.equal(off.reader, undefined)
+})
+
+test("large serialized values can be read in order, including unicode and escapes", async () => {
+  const c = await client()
+  const long = {text: '你好😀"\\\n'.repeat(4800)}
+  c.record(long)
+  const {results: [{ref}]} = await c.request()
+  let json = "", chunk = 0
+  while (true) {
+    const part = await c.read({ref, path: "", chunk})
+    assert.equal(part.$mcpOutput, "chunk")
+    assert.ok(part.json.length > 0 && part.json.length <= 4096)
+    json += part.json
+    if (part.next === null) break
+    assert.equal(part.next, ++chunk)
+  }
+  assert.deepEqual(JSON.parse(json), long)
+  await assert.rejects(c.read({ref, path:"", chunk: chunk + 1}), /chunk/)
+  await assert.rejects(c.read({ref, path:"", chunk: -1}), /chunk/)
+})
+
+test("ambiguous call IDs and a removed message never substitute another result", async () => {
+  const c = await client()
+  c.record()
+  const {results: [{ref}]} = await c.request()
+  const different = {...value, warning: "second"}
+  c.record(different)
+  assert.deepEqual((await c.request()).results, [value, different])
+  await assert.rejects(c.read({ref, path:""}), /Unavailable/)
+  c.history.length = 0
+  await assert.rejects(c.read({ref, path:""}), /Unavailable/)
+})
+
+test("a nested object resembling a chunk cannot be mistaken for transport metadata", async () => {
+  const c = await client()
+  const payload = {$mcpOutput: "chunk", next: null, json: "5"}
+  c.record({...value, payload})
+  const {results: [{ref}]} = await c.request()
+  const result = await c.read({ref, path: "/payload"})
+  assert.equal(result.$mcpOutput, "chunk")
+  assert.deepEqual(JSON.parse(result.json), payload)
+})

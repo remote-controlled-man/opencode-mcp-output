@@ -9,9 +9,10 @@ from tests.driver import parse
 EVIDENCE = Path(__file__).resolve().parents[2] / "evidence"
 
 
-def read_records(study):
+def read_records(study, *, path=None):
     records = {}
-    for line in (EVIDENCE / f"{study}.jsonl").read_text().splitlines():
+    source = Path(path) if path is not None else EVIDENCE / f"{study}.jsonl"
+    for line in source.read_text(encoding="utf-8").splitlines():
         name, record = parse(line)
         if name in records:
             raise ValueError(f"Duplicate record {name}")

@@ -15,7 +15,14 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.3.0.** For selected OCR and PDF tools, [send a reversible
+**New in v0.4.0.** [Read fields or pages on demand](#read-fields-or-pages-on-demand)
+with a session-scoped tool. In [12 paired cases](docs/on-demand.md) the
+first output used 93.56% fewer text tokens. Including repeated history and
+tool definitions, the uncached estimate fell 5.69% when no read was needed
+and **rose 34.68%** with one field read per eligible result. For a known
+target in Code Mode, pick it inside the first program.
+
+**Reversible full text.** For selected OCR and PDF tools, [send a reversible
 view](#compact-repeated-full-text) when `full_text` repeats the lines
 or pages. Code Mode still gets the original object. The next request
 uses a different JSON shape. The 12 measured cases used **36.90% fewer
@@ -38,7 +45,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.3.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.4.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -66,7 +73,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.3.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.4.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -128,6 +135,60 @@ invalid rule or checksum mismatch. Ordinary results need no decoding.
 Keep this option off when a consumer needs the original fields directly
 in the next request. A later resend of every recovered object would
 cost more text tokens overall. [See the measurements and limits](docs/internal.md).
+
+## Read fields or pages on demand
+
+Use this when only some results need inspection. Add exact names to
+`onDemand` and `tools`. It is off by default. These options reproduce the
+study, including the previous two optimizations. Only the tested PDF
+server needs `allowMissingSchema`.
+
+```json
+{
+  "tools": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "deduplicate": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "compactFullText": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "onDemand": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"]
+}
+```
+
+For an eligible single result, the model sees a JSON directory with
+`$mcpOutput` set to `mcp_output_read`, a `ref`, and `fields`. Numbers in
+`fields` are array lengths. Other entries describe value types. A top-level
+`warning`, separate captions and native files remain visible. For example,
+ask OpenCode to extract a PDF, inspect the directory and read the second
+returned page only if there are at least two. The reader is a separate
+OpenCode tool on both routes. Substitute the returned reference below.
+
+| Task | Arguments to `mcp_output_read` |
+| --- | --- |
+| Text of the second returned page | `{"ref":"<ref>","path":"/pages/1/text"}` |
+| First two page records | `{"ref":"<ref>","path":"/pages","start":0,"count":2}` |
+| Next three OCR lines after the first three | `{"ref":"<ref>","path":"/lines","start":3,"count":3}` |
+| Complete original JSON | `{"ref":"<ref>","path":""}` |
+
+Paths are JSON Pointers. Use `~1` for a slash and `~0` for a tilde.
+Array offsets start at zero and refer to returned order. For a large
+read tagged `"$mcpOutput":"chunk"`, repeat the same request with
+`chunk` set to `next` until it is null. Concatenate the decoded `json`
+strings in order and parse once. See [limits and examples](docs/on-demand.md).
+
+The original result remains in the active OpenCode session as JSON or
+the reversible full-text view. The reader needs that same session,
+agent, enabled tool and intact history. Compaction or removal can make
+the reference unavailable. Keep the option off if you need a permanent
+archive or always need the entire result. If OpenCode hides the reader,
+the plugin sends the usual result. This option is unsuitable for redaction.
+
+When you know the target before calling the tool, Code Mode can do the
+selection immediately. This example returns a projection without a
+reference. The original object is available to the running program.
+
+```js
+const r = await tools.reader.read_pdf_as_text({ file_path: "/path/to/file.pdf" })
+return { value: r.pages.slice(0, 1), warning: r.warning }
+```
 
 ## Try it with an actual chart
 
@@ -215,7 +276,8 @@ retain even if the program returns selected fields. Names identify tools
 in OpenCode's namespace. Avoid collisions with other tools or plugins.
 The plugin makes no network requests and writes no files itself.
 
-Measurements cover the next Responses request. Provider-side truncation,
+The [on-demand study](docs/on-demand.md) follows multiple Responses
+requests. Earlier studies measure the immediate next request. Provider-side truncation,
 model interpretation, other transports and desktop rendering are outside
 these checks. The plugin cannot reconstruct a discarded image.
 

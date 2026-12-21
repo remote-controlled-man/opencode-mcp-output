@@ -79,6 +79,64 @@ class Compatibility(unittest.TestCase):
                 self.assertEqual(view["data"], {**data, "full_text": None})
                 self.assertEqual(view["join"].join(x["text"] for x in view["data"]["lines"]), data["full_text"])
 
+    def test_on_demand(self):
+        _, data, _ = fixture.sample("scan")
+        for mode in ("direct", "code"):
+            with self.subTest(mode=mode):
+                seen = []
+
+                def follow(body):
+                    calls = [p for p in body["input"] if p["type"].endswith("_call_output")]
+                    if not calls:
+                        return
+                    seen.append(calls[-1]["output"])
+                    if len(seen) == 1:
+                        texts = [p["text"] for p in seen[0] if p["type"] == "input_text"]
+                        view = driver.parse(texts[-1])
+                        if view.get("$mcpOutput") == "mcp_output_read":
+                            return {"ref": view["ref"], "path": "/lines", "start": 1, "count": 1}
+
+                program = "return await tools.scan.read({})" if mode == "code" else None
+                commands = {"scan": [sys.executable, "-I", fixture.__file__, "scan", "{receipt}"]}
+                options = {key: ["scan.read"] for key in ("tools", "compactFullText", "onDemand")}
+                receipts, _ = driver.run(commands, [("scan", "read", {})], program, options, follow=follow)
+                self.assertEqual(receipts, ["read"])
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(driver.parse(seen[1]), data["lines"][1:])
+                self.assertEqual([p["image_url"].split(",")[1] for p in seen[0] if p["type"] == "input_image"],
+                                 [fixture.BLUE])
+                self.assertEqual(seen[0][0]["text"], "Review the first line")
+
+    def test_large_read(self):
+        _, data, _ = fixture.sample("book")
+        for mode in ("direct", "code"):
+            with self.subTest(mode=mode):
+                chunks = []
+
+                def follow(body):
+                    replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                    if not replies:
+                        return
+                    view = driver.parse(replies[0])
+                    params = {"ref": view["ref"], "path": ""}
+                    if len(replies) == 1:
+                        return params
+                    part = driver.parse(replies[-1])
+                    self.assertEqual(part["$mcpOutput"], "chunk")
+                    chunks.append(part["json"])
+                    if part["next"] is not None:
+                        self.assertEqual(part["next"], len(chunks))
+                        self.assertLess(len(chunks), 16)
+                        return {**params, "chunk": part["next"]}
+
+                program = "return await tools.book.extract({})" if mode == "code" else None
+                commands = {"book": [sys.executable, "-I", fixture.__file__, "book", "{receipt}"]}
+                options = {key: ["book.extract"] for key in ("tools", "compactFullText", "onDemand")}
+                receipts, _ = driver.run(commands, [("book", "extract", {})], program, options, follow=follow)
+                self.assertEqual(receipts, ["extract"])
+                self.assertGreater(len(chunks), 1)
+                self.assertEqual(driver.parse("".join(chunks)), data)
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

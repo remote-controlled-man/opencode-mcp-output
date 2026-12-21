@@ -5,7 +5,7 @@ import test from "node:test"
 test("the package exposes the server and ships no test captures", () => {
   const [pkg] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {encoding: "utf8"}))
   assert.deepEqual(pkg.files.map(f => f.path).sort(),
-    ["LICENSE", "README.md", "adapter.mjs", "index.js", "package.json", "restore.mjs"])
+    ["LICENSE", "README.md", "adapter.mjs", "index.js", "package.json", "reader.mjs", "restore.mjs"])
   assert.equal(pkg.name, "opencode-mcp-output")
   assert.equal(import.meta.resolve("opencode-mcp-output"), new URL("../index.js", import.meta.url).href)
 })

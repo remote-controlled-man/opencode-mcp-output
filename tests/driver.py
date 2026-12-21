@@ -131,10 +131,20 @@ class Provider(http.server.BaseHTTPRequestHandler):
             name = server.steps[0][0]
             if any(t.get("name") == name for t in body.get("tools", [])):
                 tool, payload, call_id = server.steps.pop(0)
+        if server.follow and PROMPT in json.dumps(body.get("input")) and "tools" in body:
+            try:
+                args = server.follow(body)
+                if args is not None:
+                    if not items or not any(t.get("name") == "mcp_output_read" for t in body["tools"]):
+                        raise AssertionError("Reader unavailable")
+                    tool, payload = "mcp_output_read", json.dumps(args, separators=(",", ":"))
+                    call_id = f"read_{server.requests}"
+            except Exception as exc:
+                server.failure = exc
         self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id))
 
 
-def run(commands, calls, program, options, setup=None):
+def run(commands, calls, program, options, setup=None, *, follow=None):
     """Return MCP receipts and matched tool output. Every trial has a fresh home."""
     binary = shutil.which("opencode")
     if not binary:
@@ -149,6 +159,8 @@ def run(commands, calls, program, options, setup=None):
                 spec["codemode"] = False
         permissions = [{"action": f"{s}_{t}", "resource": "*", "effect": "allow"}
                        for s, t, _ in calls + ([setup] if setup else [])]
+        if follow:
+            permissions.append({"action": "mcp_output_read", "resource": "*", "effect": "allow"})
         if program is None:
             permissions.append({"action": "execute", "resource": "*", "effect": "deny"})
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
@@ -164,6 +176,7 @@ def run(commands, calls, program, options, setup=None):
                     "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_CONFIG_CONTENT": json.dumps(config)})
         for kind in ("config", "data", "cache", "state"):
             env[f"XDG_{kind.upper()}_HOME"] = str(work / kind)
+        server.follow, server.failure = follow, None
         server.requests, server.observed, server.steps = 0, None, []
         if setup:
             s, t, args = setup
@@ -188,6 +201,8 @@ def run(commands, calls, program, options, setup=None):
         finally:
             server.shutdown()
             thread.join()
+        if server.failure:
+            raise server.failure
         if status or server.steps or not server.observed or not receipt.exists():
             raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
                                  f"receipt={receipt.exists()}, output={bool(server.observed)}")

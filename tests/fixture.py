@@ -9,6 +9,10 @@ BLUE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAI
 
 
 def sample(server):
+    if server == "book":
+        pages = [{"text": "甲🌏" * 660}, {"text": "乙🌙" * 660}]
+        value = {"pages": pages, "full_text": "\n".join(p["text"] for p in pages)}
+        return "extract", value, [json.dumps(value, ensure_ascii=False)]
     if server == "scan":
         lines = [{"text": "Line A. " * 80, "confidence": 1}, {"text": "终点"}]
         value = {"lines": lines, "full_text": "\n".join(row["text"] for row in lines)}
