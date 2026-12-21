@@ -13,6 +13,7 @@ return-shape change would affect existing programs and retained metadata.
 | R2. By default, deliver separate text, files and JSON where the server supplied them. | Compare matched client requests with [real tool replies](real-tools.md) and verify PNG bytes. |
 | R3. Avoid guessing across calls and leave projections intact. | Exercise reversed order, repeated values, duplicate images, missing rows and partial returns in [compatibility tests](../tests/compat.py). |
 | R4. When enabled, omit only exact long standalone copies within a single result. | Test the length boundary, whitespace, annotations, unrelated calls, and [observed output changes](token-cost.md). |
+| R5. Expose selected fields without losing the original in an intact session. | [Reader tests](../tests/reader.test.mjs) cover scope, paging and invalid requests. Both CLI routes retrieve the original after previews and a batch. |
 
 ## Contract
 
@@ -103,6 +104,23 @@ leave ordinary delivery in place. Disabling the option restores the
 previous request shape without migrating session data. Context scans
 and restoration take time proportional to the history and data inspected.
 The [study](on-demand.md) covers the added requests and retention limits.
+
+### Reusing a result
+
+A preview and a batch use the same pointer and range evaluator on the
+recovered original. One preview travels with the directory every time it
+is shown. The net length gate includes the preview. A batch uses one
+reader call on one reference. It returns an ordered array, with the
+existing chunk protocol applied after serialization. The 16-selection
+limit bounds the number of selections. Repeated or overlapping paths
+can still multiply the size of the result.
+
+The reader normally disappears on requests without a directory.
+`stableReader` retains its definition when the host supplies it and
+context lookup succeeds. This can preserve a longer identical prefix.
+It changes neither the session routing key nor the provider cache policy.
+There is no new storage layer. Both this switch and the larger batch
+schema cost prompt space. [Study 4](cache.md) measures these trade-offs.
 
 ## Why use call metadata?
 

@@ -36,6 +36,11 @@ jobs:
           python3 -m unittest -v tests.longtext.test_demand
           python3 -m tests.longtext.account > "$RUNNER_TEMP/demand.md"
           diff -u docs/demand-tables.md "$RUNNER_TEMP/demand.md"
+          python3 -m unittest -v tests.longtext.test_cache
+          python3 -m tests.longtext.cache_cost > "$RUNNER_TEMP/cache.md"
+          diff -u docs/cache-tables.md "$RUNNER_TEMP/cache.md"
+          python3 -m tests.longtext.usage_table > "$RUNNER_TEMP/usage.md"
+          diff -u docs/usage-tables.md "$RUNNER_TEMP/usage.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

@@ -107,6 +107,42 @@ class Compatibility(unittest.TestCase):
                                  [fixture.BLUE])
                 self.assertEqual(seen[0][0]["text"], "Review the first line")
 
+    def test_batch_read(self):
+        _, data, _ = fixture.sample("scan")
+        for mode in ("direct", "code"):
+            with self.subTest(mode=mode):
+                definitions, seen = [], []
+
+                def follow(body):
+                    reader, = [t for t in body["tools"] if t.get("name") == "mcp_output_read"]
+                    definitions.append(reader)
+                    results = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                    if not results:
+                        return
+                    seen.append(results[-1])
+                    view = driver.parse([p["text"] for p in results[0] if p["type"] == "input_text"][-1])
+                    if len(seen) == 1:
+                        self.assertEqual(view["preview"], [{"path": "/lines/1/text", "value": "终点"}])
+                        return {"ref": view["ref"], "path": [
+                            {"path": "/lines/0/confidence"}, {"path": "/lines", "start": 1, "count": 1}]}
+                    if len(seen) == 2:
+                        return {"ref": view["ref"], "path": ""}
+
+                program = "return await tools.scan.read({})" if mode == "code" else None
+                commands = {"scan": [sys.executable, "-I", fixture.__file__, "scan", "{receipt}"]}
+                options = {key: ["scan.read"] for key in ("tools", "compactFullText", "onDemand")}
+                options.update(batchRead=True, stableReader=True,
+                               previewReads={"scan.read": [{"path": "/lines/1/text"}]})
+                receipts, _ = driver.run(commands, [("scan", "read", {})], program, options, follow=follow)
+                self.assertEqual(receipts, ["read"])
+                self.assertEqual(len(seen), 3)
+                self.assertEqual(definitions, [definitions[0]] * 4)
+                self.assertEqual(seen[0][0]["text"], "Review the first line")
+                self.assertEqual([p["image_url"].split(",")[1] for p in seen[0] if p["type"] == "input_image"],
+                                 [fixture.BLUE])
+                self.assertEqual(driver.parse(seen[1]), [1, data["lines"][1:]])
+                self.assertEqual(driver.parse(seen[2]), data)
+
     def test_large_read(self):
         _, data, _ = fixture.sample("book")
         for mode in ("direct", "code"):

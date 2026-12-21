@@ -44,7 +44,7 @@ def plans(item):
         yield "known-page", []
 
 
-def observe(item, source, plan, queries):
+def replay_call(item, source, plan):
     path = item["tool"]
     server, tool = path.split(".")
     args = item["args"]
@@ -69,6 +69,11 @@ def observe(item, source, plan, queries):
     if plan != "baseline":
         options["onDemand"] = [path]
 
+    return commands, [(server, tool, args)], program, options
+
+
+def observe(item, source, plan, queries):
+    commands, calls, program, options = replay_call(item, source, plan)
     frames = []
 
     def follow(body):
@@ -88,8 +93,8 @@ def observe(item, source, plan, queries):
 
     use_old = patch.dict(os.environ, PLUGIN_DIR=os.environ["BASELINE_DIR"])
     with use_old if plan == "baseline" else nullcontext():
-        seen, _ = driver.run(commands, [(server, tool, args)], program, options, follow=follow)
-    check(seen == [tool] and len(frames) == len(queries) + 2, "Wrong number of calls")
+        seen, _ = driver.run(commands, calls, program, options, follow=follow)
+    check(seen == [calls[0][1]] and len(frames) == len(queries) + 2, "Wrong number of calls")
     for i, frame in enumerate(frames):
         check(frame["calls"] == frames[-1]["calls"][:2*i], "History changed during a read")
         check(len(frame["reader"]) == int(i > 0 and bool(queries)), "Unexpected reader exposure")

@@ -143,3 +143,82 @@ test("a nested object resembling a chunk cannot be mistaken for transport metada
   assert.equal(result.$mcpOutput, "chunk")
   assert.deepEqual(JSON.parse(result.json), payload)
 })
+
+test("one batch reads multiple fields and slices of the same original, in order", async () => {
+  const c = await client({batchRead: true, compactFullText: [tool]})
+  c.record()
+  const {results: [{ref}]} = await c.request()
+  const path = [{path: "/warning"}, {path: "/pages", start: 1, count: 1}, {path: "/full_text"}]
+  assert.deepEqual(await c.read({ref, path}), ["partial", [{text: "end"}], value.full_text])
+  assert.equal(await c.read({ref, path: "/pages/1/text"}), "end")
+  assert.deepEqual(await c.read({ref, path: ""}), value)
+  await assert.rejects(c.read({ref, path}, {...scope, sessionID: "second"}), /Unavailable/)
+})
+
+test("batch limits and invalid selections fail the whole read without changing the old contract", async () => {
+  const c = await client({batchRead: true})
+  c.record()
+  const {results: [{ref}]} = await c.request()
+  const one = {path: "/warning"}
+  for (const path of [[], Array(17).fill(one), [null], [one, {path: "/missing"}],
+    [one, {path: "/pages", count: 2}], [{...one, ref: "other"}], [{path: [one]}]]) {
+    await assert.rejects(c.read({ref, path}))
+  }
+  await assert.rejects(c.read({ref, path: [one], start: 0, count: 1}))
+  const old = await client({}, c.history)
+  await assert.rejects(old.read({ref, path: [one]}))
+  assert.deepEqual(await c.read({ref, path: Array(16).fill(one)}), Array(16).fill("partial"))
+})
+
+test("stableReader keeps the same schema across requests, never creates missing permissions", async () => {
+  const c = await client({stableReader: true, batchRead: true})
+  const first = (await c.request()).tools.mcp_output_read
+  assert.ok(first)
+  c.record()
+  const second = await c.request()
+  assert.equal(second.tools.mcp_output_read, first)
+  assert.ok(second.results[0].ref)
+  assert.deepEqual(await c.request(scope, {}), {tools: {}, results: [value]})
+  assert.deepEqual((await (await client({batchRead: true})).request()).tools, {})
+  assert.equal((await client({stableReader: true, onDemand: []})).reader, undefined)
+})
+
+test("previewReads reuses one result for known targets and keeps full access for later", async () => {
+  const picks = [{path: "/warning"}, {path: "/pages", start: 1, count: 1}]
+  const c = await client({previewReads: {[tool]: picks}, compactFullText: [tool]})
+  c.record()
+  const {results: [view]} = await c.request()
+  assert.deepEqual(view.preview, [
+    {path: "/warning", value: "partial"},
+    {path: "/pages", start: 1, count: 1, value: [{text: "end"}]},
+  ])
+  assert.equal(view.warning, "partial")
+  assert.deepEqual(await c.read({ref: view.ref, path: ""}), value)
+  const other = await client({previewReads: {"other.tool": picks}}, c.history)
+  assert.equal((await other.request()).results[0].preview, undefined)
+})
+
+test("invalid, missing or oversized preview selections keep the normal result", async () => {
+  for (const picks of [[], [{path: "/absent"}], [{path: ""}], [{path: "/pages", start: 1}], "bad"]) {
+    const c = await client({previewReads: {[tool]: picks}})
+    c.record()
+    assert.deepEqual(await c.request(), {results: [value], tools: {}})
+  }
+})
+
+test("a large batch uses the same chunk stream for all selections", async () => {
+  const c = await client({batchRead: true})
+  const text = "长".repeat(6000)
+  c.record({text, pages})
+  const {results: [{ref}]} = await c.request()
+  const path = [{path: "/text"}, {path: "/pages", start: 1, count: 1}]
+  let part = await c.read({ref, path})
+  assert.equal(part.$mcpOutput, "chunk")
+  let json = part.json
+  for (let i = 1; part.next !== null; i++) {
+    assert.equal(part.next, i)
+    part = await c.read({ref, path, chunk: i})
+    json += part.json
+  }
+  assert.deepEqual(JSON.parse(json), [text, pages.slice(1)])
+})

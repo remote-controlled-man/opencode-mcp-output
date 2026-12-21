@@ -15,7 +15,17 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.4.0.** [Read fields or pages on demand](#read-fields-or-pages-on-demand)
+**New in v0.5.0.** [Preview known fields or batch later reads](#reduce-follow-up-requests)
+while keeping the entire JSON available in the active session. In a
+[two-case GPT-5.5 replay](docs/cache.md), keeping the reader visible and
+previewing both targets cut total tokens **49.56%** and estimated cost
+**28.94%** versus two separate reads. Against sending the reversible
+result up front, the same savings were **9.11%** and **13.91%**.
+Batching alone used fewer tokens but cost 2.79% more in this run.
+These are scripted requests with observed cache hits and short replies.
+All three options default to off.
+
+**On-demand access in v0.4.0.** [Read fields or pages on demand](#read-fields-or-pages-on-demand)
 with a session-scoped tool. In [12 paired cases](docs/on-demand.md) the
 first output used 93.56% fewer text tokens. Including repeated history and
 tool definitions, the uncached estimate fell 5.69% when no read was needed
@@ -45,7 +55,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.4.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.5.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -73,7 +83,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.4.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.5.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -190,6 +200,55 @@ const r = await tools.reader.read_pdf_as_text({ file_path: "/path/to/file.pdf" }
 return { value: r.pages.slice(0, 1), warning: r.warning }
 ```
 
+### Reduce follow-up requests
+
+Choose an option according to when you know the target. The example
+enables all three to show how they fit together. The [experiments](docs/cache.md)
+tested previews and batches separately. All require an enabled
+`onDemand` tool.
+
+```json
+{
+  "tools": ["reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"],
+  "onDemand": ["reader.read_pdf_as_text"],
+  "compactFullText": ["reader.read_pdf_as_text"],
+  "deduplicate": ["reader.read_pdf_as_text"],
+  "previewReads": {
+    "reader.read_pdf_as_text": [
+      {"path": "/total_pages"},
+      {"path": "/pages", "start": 0, "count": 1}
+    ]
+  },
+  "batchRead": true,
+  "stableReader": true
+}
+```
+
+- **Known in advance** · `previewReads` includes each selection and its
+  `value` in the directory's `preview` array. Use these values immediately.
+  A missing field, invalid selection or net saving below 512 UTF-16 code
+  units leaves the usual result in place, without a reference.
+- **Known after inspection** · `batchRead` accepts an array of 1–16
+  selections for one reference. For example, read the list of extracted
+  page numbers and the second returned page together. Values come back in
+  order. Invalid selections fail the entire call. Put ranges inside the
+  selections. Chunking applies to the whole response.
+- **Long repeated prompts** · `stableReader` keeps the same tool visible
+  from the first request when OpenCode makes it available. It adds input
+  even when no read follows. It cannot force a cache hit or grant access
+  to hidden tools.
+
+Example reader arguments for a PDF with at least two returned pages.
+Use the reference from that document.
+
+```json
+{
+  "ref": "<ref>",
+  "path": [{"path": "/extracted_pages"}, {"path": "/pages", "start": 1, "count": 1}]
+}
+```
+
 ## Try it with an actual chart
 
 The [example configuration](examples/opencode.json) includes a pinned
@@ -276,8 +335,8 @@ retain even if the program returns selected fields. Names identify tools
 in OpenCode's namespace. Avoid collisions with other tools or plugins.
 The plugin makes no network requests and writes no files itself.
 
-The [on-demand study](docs/on-demand.md) follows multiple Responses
-requests. Earlier studies measure the immediate next request. Provider-side truncation,
+The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
+follow multiple Responses requests. Earlier studies measure the immediate next request. Provider-side truncation,
 model interpretation, other transports and desktop rendering are outside
 these checks. The plugin cannot reconstruct a discarded image.
 

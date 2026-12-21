@@ -3,13 +3,27 @@ import { restoreFullText } from "./restore.mjs"
 import { createHook } from "./adapter.mjs"
 
 const NAME = "mcp_output_read"
-const description = 'Read JSON Pointer ("" for all). For an array slice give zero-based start and count together. For chunk replies concatenate json in order, passing next as chunk until null.'
-const input = {
+const singleDescription = 'Read JSON Pointer ("" for all). For an array slice give zero-based start and count together. For chunk replies concatenate json in order, passing next as chunk until null.'
+const singleInput = {
   type: "object", required: ["ref", "path"], additionalProperties: false,
   properties: {
     ref: { type: "string" }, path: { type: "string" },
     chunk: { type: "integer", minimum: 0 },
     start: { type: "integer", minimum: 0 }, count: { type: "integer", minimum: 1 },
+  },
+}
+
+const { path, start, count } = singleInput.properties
+const selection = {
+  type: "object", required: ["path"], additionalProperties: false,
+  properties: { path, start, count },
+}
+const maxSelections = 16
+const batchInput = {
+  ...singleInput,
+  properties: {
+    ...singleInput.properties,
+    path: { anyOf: [path, { type: "array", items: selection, minItems: 1, maxItems: maxSelections }] },
   },
 }
 
@@ -41,6 +55,18 @@ function select(data, {path, start, count}) {
   return value.slice(start, start + count)
 }
 
+function selectBatch(data, { path, start, count }) {
+  if (path.length < 1 || path.length > maxSelections || start !== undefined || count !== undefined) {
+    throw new Error("Expected 1–16 selections with ranges inside each selection")
+  }
+  return path.map(item => {
+    if (typeof item?.path !== "string" || Object.keys(item).some(k => !Object.hasOwn(selection.properties, k))) {
+      throw new Error("Invalid batch selection")
+    }
+    return select(data, item)
+  })
+}
+
 function encode(value, chunk) {
   const text = JSON.stringify(value)
   if (chunk === undefined && value?.$mcpOutput !== "chunk" && Buffer.byteLength(text) <= 16000) return text
@@ -52,14 +78,22 @@ function encode(value, chunk) {
   return JSON.stringify({ $mcpOutput: "chunk", json, next })
 }
 
-function directory(ref, data) {
+function directory(ref, data, picks) {
   const fields = Object.fromEntries(Object.entries(data).map(([k, v]) =>
     [k, Array.isArray(v) ? v.length : v === null ? "null" : typeof v]))
-  return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning })
+  const preview = picks === undefined ? undefined : selectBatch(data, {path: picks})
+    .map((value, i) => ({ ...picks[i], value }))
+  return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning, preview })
 }
 
 export async function setup(ctx) {
   const { tools, onDemand } = ctx.options ?? {}
+  const batch = ctx.options?.batchRead === true
+  const stable = ctx.options?.stableReader === true
+  const input = batch ? batchInput : singleInput
+  const description = batch
+    ? singleDescription + " Batch by passing an array of selections as path. Returns values in order."
+    : singleDescription
   const selected = new Set(Array.isArray(onDemand) && Array.isArray(tools)
     ? onDemand.filter(t => typeof t === "string" && tools.includes(t)) : [])
   if (!selected.size) {
@@ -97,7 +131,7 @@ export async function setup(ctx) {
           const saved = JSON.parse(text)
           const data = mark.compact ? restoreFullText(saved) : saved
           if (!data || typeof data !== "object" || Object.hasOwn(data, "$mcpOutput")) continue
-          const view = directory(mark.ref, data)
+          const view = directory(mark.ref, data, ctx.options.previewReads?.[mark.tool])
           if (text.length - view.length >= 512) rows.set(part.id, { ...mark, text, data, view })
         } catch {
           // Unknown or damaged records must not prevent a normal request.
@@ -111,7 +145,10 @@ export async function setup(ctx) {
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
         for (const row of (await records(scope)).values()) {
-          if (row.ref === args.ref) return { content: encode(select(row.data, args), args.chunk) }
+          if (row.ref !== args.ref) continue
+          const result = batch && Array.isArray(args.path)
+            ? selectBatch(row.data, args) : select(row.data, args)
+          return { content: encode(result, args.chunk) }
         }
         throw new Error("Unavailable result")
       },
@@ -145,6 +182,6 @@ export async function setup(ctx) {
         }
       }
     }
-    if (!shown) delete request.tools[NAME]
+    if (!shown && !stable) delete request.tools[NAME]
   })
 }
