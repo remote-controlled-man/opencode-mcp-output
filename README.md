@@ -15,6 +15,16 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**When the model chooses.** In [six tasks with four live MCP servers](docs/choice.md),
+GPT-5.5 answered **6/6** correctly with both eager reversible output
+and the preview plus batch configuration. Eager used 7,699 tokens and
+cost $0.042120 over 20.527 seconds. The preview plus batch plan used
+9,701 tokens and cost $0.057005 over 30.153 seconds. Single-selection
+reads scored 5/6. Only English OCR was cheaper with a preview than with
+eager delivery. The 26 model requests included all follow-up reads
+and one rejected batch. None reported cached input. These estimates
+cover the reading and answering steps after a fixed source call.
+
 **New in v0.5.0.** [Preview known fields or batch later reads](#reduce-follow-up-requests)
 while keeping the entire JSON available in the active session. In a
 [two-case GPT-5.5 replay](docs/cache.md), keeping the reader visible and
@@ -336,9 +346,11 @@ in OpenCode's namespace. Avoid collisions with other tools or plugins.
 The plugin makes no network requests and writes no files itself.
 
 The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
-follow multiple Responses requests. Earlier studies measure the immediate next request. Provider-side truncation,
-model interpretation, other transports and desktop rendering are outside
-these checks. The plugin cannot reconstruct a discarded image.
+follow multiple Responses requests. The [autonomous study](docs/choice.md)
+also scores the final answer. Earlier studies measure the immediate
+next request. Provider-side truncation, other transports and desktop
+rendering are outside these checks. The plugin cannot reconstruct a
+discarded image.
 
 ## Development
 

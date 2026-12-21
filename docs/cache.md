@@ -4,6 +4,10 @@
 
 ## Study 4 · Two targets in one result
 
+**Follow-up.** [Study 5](choice.md) lets the model select reads and
+answer questions. Eager delivery cost less overall on those six tasks.
+The two studies use different prompts, tasks and decision rules.
+
 **When the target is predictable, put it in the first result.** On two
 GPT-5.5 replays, previewing a field and a slice with a stable reader
 definition saved 49.56% of total tokens and 28.94% of the estimated charge

@@ -88,7 +88,7 @@ def credential(keychain):
     return key
 
 
-def send(body, key):
+def respond(body, key):
     conn = http.client.HTTPSConnection("api.openai.com", timeout=45)
     try:
         conn.request("POST", "/v1/responses", body=wire(body).encode(),
@@ -105,13 +105,20 @@ def send(body, key):
                 info = []
             safe = [v for v in info if v and re.fullmatch("[a-z0-9_.]{1,64}", str(v))]
             raise RuntimeError(f"Responses HTTP {status} {safe}")
-        result = json.loads(raw)
-        usage = result["usage"]
-        return {"model": result["model"], "status": result["status"],
-                "input": usage["input_tokens"], "cached": usage["input_tokens_details"]["cached_tokens"],
-                "output": usage["output_tokens"]}
+        return json.loads(raw)
     finally:
         conn.close()
+
+
+def metering(result):
+    usage = result["usage"]
+    return {"model": result["model"], "status": result["status"],
+            "input": usage["input_tokens"], "cached": usage["input_tokens_details"]["cached_tokens"],
+            "output": usage["output_tokens"]}
+
+
+def send(body, key):
+    return metering(respond(body, key))
 
 
 def run(rows, log, key):
