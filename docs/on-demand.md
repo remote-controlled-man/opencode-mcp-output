@@ -114,7 +114,8 @@ truncation flag, projections and batches keep the earlier behavior.
   `/pages/1/text` returns a JSON string. A missing path fails explicitly.
   Array ranges require both a nonnegative `start` and a positive `count`.
   A range beyond the last element returns an empty array.
-- Above 16,000 UTF-8 bytes of compact JSON, the reader returns a
+- Above 16,000 UTF-8 bytes of compact JSON by default (see the
+  [optional limit](scale.md#deployment-limits)), the reader returns a
   `chunk` envelope. It also does this for an explicit chunk index or a
   selected object with the same marker. Pieces contain up to 2,048
   Unicode code points. Append each decoded `json` string and request

@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 24 trials using six stdio tools.
+Responses endpoint. Each supported version gets 28 trials using six stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 24/24 |
-| 2.5.1 | Pass | Pass | 24/24 |
-| 2.6.0 | Pass | Pass | 24/24 |
-| 2.6.6 | Pass | Pass | 24/24 |
+| 2.5.0 | Pass | Pass | 28/28 |
+| 2.5.1 | Pass | Pass | 28/28 |
+| 2.6.0 | Pass | Pass | 28/28 |
+| 2.6.6 | Pass | Pass | 28/28 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -38,6 +38,10 @@ The compatibility cases are separate from the
 - Two trials preview an OCR field, issue a batched field and line read,
   then request the complete object. They check the unchanged reader
   definition on all four requests, the image, caption and source count.
+- Four trials vary the expected read fraction on both routes. The high
+  estimate keeps the document inline and hides the reader. The low
+  estimate exposes the directory, then retrieves the entire document
+  in a single reply under a larger byte limit.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -68,7 +72,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Ten test methods cover the 24
+an unpacked plugin to test that copy. Eleven test methods cover the 28
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

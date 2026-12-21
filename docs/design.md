@@ -105,6 +105,19 @@ previous request shape without migrating session data. Context scans
 and restoration take time proportional to the history and data inspected.
 The [study](on-demand.md) covers the added requests and retention limits.
 
+### Choosing a directory
+
+The optional [size policy](scale.md) runs after reconstructing the
+original and building the directory. It compares UTF-8 bytes of the
+retained block with two copies of the directory, an expected fraction
+of the original serialized JSON and a per-tool overhead allowance.
+This keeps preview text and compact mirrors in the comparison. A read
+expected to exceed the configured single-reply limit favors inline
+delivery. The estimate does not restrict the actual selections. The
+plugin stores no usage profile, sends no probe and changes no host limit.
+Because references are resolved against the current settings, changing
+the policy may retire a prior reference. The retained result is unchanged.
+
 ### Reusing a result
 
 A preview and a batch use the same pointer and range evaluator on the

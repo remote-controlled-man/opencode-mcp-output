@@ -15,6 +15,14 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**New in v0.6.0.** [Choose inline or on-demand delivery by size](#choose-by-size).
+Across [55 paired page ranges](docs/scale.md) the automatic policy used
+12.00% fewer tokens than inline delivery with an assumed 50% read.
+With the requested fraction supplied in advance, it saved 15.46%.
+These are local OpenCode counts with raised output limits, at most
+one range read and scripted answers. A second request can increase completion
+time even when it reduces token cost. The new settings are opt-in.
+
 **When the model chooses.** In [six tasks with four live MCP servers](docs/choice.md),
 GPT-5.5 answered **6/6** correctly with both eager reversible output
 and the preview plus batch configuration. Eager used 7,699 tokens and
@@ -25,7 +33,7 @@ eager delivery. The 26 model requests included all follow-up reads
 and one rejected batch. None reported cached input. These estimates
 cover the reading and answering steps after a fixed source call.
 
-**New in v0.5.0.** [Preview known fields or batch later reads](#reduce-follow-up-requests)
+**Available since v0.5.0.** [Preview known fields or batch later reads](#reduce-follow-up-requests)
 while keeping the entire JSON available in the active session. In a
 [two-case GPT-5.5 replay](docs/cache.md), keeping the reader visible and
 previewing both targets cut total tokens **49.56%** and estimated cost
@@ -65,7 +73,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.5.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.6.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -93,7 +101,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.5.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.6.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -209,6 +217,41 @@ reference. The original object is available to the running program.
 const r = await tools.reader.read_pdf_as_text({ file_path: "/path/to/file.pdf" })
 return { value: r.pages.slice(0, 1), warning: r.warning }
 ```
+
+### Choose by size
+
+Use `autoRead` when a tool returns documents of very different sizes.
+For example, suppose you normally read a tenth of the result and your
+host already retains 128 KiB per tool. Use the following plugin
+`options`. With a short directory, 40 KiB stays inline and 100 KiB
+gets a directory. Substitute your own tool name in all three places.
+The server must provide an output schema or have the same explicit
+exception as in the example above.
+
+```json
+{
+  "tools": ["docs.extract"],
+  "onDemand": ["docs.extract"],
+  "autoRead": { "docs.extract": { "expectedFraction": 0.1 } }
+}
+```
+
+For each eligible result, the plugin estimates the cost of showing a
+directory twice and fetching one slice. It keeps the usual inline result
+if the expected slice would require chunks or the savings do not clear
+`overheadBytes` (default 49,152). Use `{}` for a tool to assume 50%.
+Omit that tool from `autoRead` to keep the previous `onDemand` behavior.
+This is a per-tool forecast. It cannot see future questions or cache hits.
+
+**Check the host limits first.** On OpenCode 2.6.6 the default 51,200-byte
+tool output limit is too small for this example to select a directory
+on compact JSON. For larger documents,
+check that the host can retain the entire result and that the provider
+can accept the prompt. The study raised the top-level OpenCode setting
+`tool_output.max_bytes` to 1,048,576 and the plugin option `readLimitBytes`
+to 524,288. These settings can increase memory use and provider charges.
+The plugin never changes the host configuration. See [deployment limits
+and calibration](docs/scale.md#deployment-limits) before raising either.
 
 ### Reduce follow-up requests
 
@@ -347,7 +390,8 @@ The plugin makes no network requests and writes no files itself.
 
 The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
 follow multiple Responses requests. The [autonomous study](docs/choice.md)
-also scores the final answer. Earlier studies measure the immediate
+also scores the final answer. The [size study](docs/scale.md) measures
+controlled page ranges. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

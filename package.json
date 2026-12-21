@@ -1,6 +1,6 @@
 {
   "name": "opencode-mcp-output",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Keep MCP text, files and structured results together in OpenCode Direct and Code Mode.",
   "type": "module",
   "exports": {

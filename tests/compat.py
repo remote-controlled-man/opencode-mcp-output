@@ -173,6 +173,33 @@ class Compatibility(unittest.TestCase):
                 self.assertGreater(len(chunks), 1)
                 self.assertEqual(driver.parse("".join(chunks)), data)
 
+    def test_auto_read(self):
+        _, data, _ = fixture.sample("book")
+        for mode in ("direct", "code"):
+            for fraction in (0.1, 1):
+                with self.subTest(mode=mode, fraction=fraction):
+                    seen = []
+
+                    def follow(body):
+                        replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                        if not replies:
+                            return
+                        seen.append(driver.parse(replies[-1]))
+                        available = any(t.get("name") == "mcp_output_read" for t in body["tools"])
+                        self.assertEqual(available, fraction == 0.1)
+                        if available and len(seen) == 1:
+                            return {"ref": seen[0]["ref"], "path": ""}
+
+                    program = "return await tools.book.extract({})" if mode == "code" else None
+                    commands = {"book": [sys.executable, "-I", fixture.__file__, "book", "{receipt}"]}
+                    options = {"tools": ["book.extract"], "onDemand": ["book.extract"],
+                               "readLimitBytes": 24000,
+                               "autoRead": {"book.extract": {"expectedFraction": fraction, "overheadBytes": 4096}}}
+                    receipts, _ = driver.run(commands, [("book", "extract", {})], program, options, follow=follow)
+                    self.assertEqual(receipts, ["extract"])
+                    self.assertEqual(len(seen), 2 if fraction == 0.1 else 1)
+                    self.assertEqual(seen[-1], data)
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

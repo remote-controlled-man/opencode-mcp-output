@@ -67,9 +67,9 @@ function selectBatch(data, { path, start, count }) {
   })
 }
 
-function encode(value, chunk) {
+function encode(value, chunk, limit) {
   const text = JSON.stringify(value)
-  if (chunk === undefined && value?.$mcpOutput !== "chunk" && Buffer.byteLength(text) <= 16000) return text
+  if (chunk === undefined && value?.$mcpOutput !== "chunk" && Buffer.byteLength(text) <= limit) return text
   if (chunk === undefined) chunk = 0
   const parts = text.match(/.{1,2048}/gsu)
   if (!Number.isSafeInteger(chunk) || chunk < 0 || chunk >= parts.length) throw new Error("Invalid chunk")
@@ -86,8 +86,21 @@ function directory(ref, data, picks) {
   return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning, preview })
 }
 
+function useDirectory(policy, text, data, view, limit) {
+  if (policy === undefined) return true
+  if (!policy || typeof policy !== "object" || Array.isArray(policy)) return false
+  const { expectedFraction = 0.5, overheadBytes = 49152 } = policy
+  if (!Number.isFinite(expectedFraction) || expectedFraction < 0 || expectedFraction > 1 ||
+      !Number.isSafeInteger(overheadBytes) || overheadBytes < 0) return false
+  // A read can expand a compact result. The directory is sent again with that read.
+  const read = Math.ceil(Buffer.byteLength(JSON.stringify(data)) * expectedFraction)
+  return read <= limit && Buffer.byteLength(text) - 2 * Buffer.byteLength(view) - read > overheadBytes
+}
+
 export async function setup(ctx) {
   const { tools, onDemand } = ctx.options ?? {}
+  const bytes = ctx.options?.readLimitBytes
+  const limit = Number.isSafeInteger(bytes) && bytes >= 16000 && bytes <= 1048576 ? bytes : 16000
   const batch = ctx.options?.batchRead === true
   const stable = ctx.options?.stableReader === true
   const input = batch ? batchInput : singleInput
@@ -132,7 +145,9 @@ export async function setup(ctx) {
           const data = mark.compact ? restoreFullText(saved) : saved
           if (!data || typeof data !== "object" || Object.hasOwn(data, "$mcpOutput")) continue
           const view = directory(mark.ref, data, ctx.options.previewReads?.[mark.tool])
-          if (text.length - view.length >= 512) rows.set(part.id, { ...mark, text, data, view })
+          if (text.length - view.length < 512) continue
+          if (!useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit)) continue
+          rows.set(part.id, { ...mark, text, data, view })
         } catch {
           // Unknown or damaged records must not prevent a normal request.
         }
@@ -148,7 +163,7 @@ export async function setup(ctx) {
           if (row.ref !== args.ref) continue
           const result = batch && Array.isArray(args.path)
             ? selectBatch(row.data, args) : select(row.data, args)
-          return { content: encode(result, args.chunk) }
+          return { content: encode(result, args.chunk, limit) }
         }
         throw new Error("Unavailable result")
       },

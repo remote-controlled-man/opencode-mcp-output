@@ -222,3 +222,60 @@ test("a large batch uses the same chunk stream for all selections", async () => 
   }
   assert.deepEqual(JSON.parse(json), [text, pages.slice(1)])
 })
+
+test("a larger host budget can keep a range in one reply without disabling explicit chunks", async () => {
+  const data = { pages: ["界".repeat(6000)] }
+  for (const readLimitBytes of [undefined, "20000", 1e9, 18003, 18004]) {
+    const c = await client({ readLimitBytes })
+    c.record(data)
+    const { results: [{ ref }] } = await c.request()
+    const query = { ref, path: "/pages", start: 0, count: 1 }
+    const result = await c.read(query)
+    if (readLimitBytes === 18004) assert.deepEqual(result, data.pages)
+    else assert.equal(result.$mcpOutput, "chunk")
+    assert.equal((await c.read({ ...query, chunk: 0 })).$mcpOutput, "chunk")
+  }
+})
+
+test("autoRead keeps smaller results inline and allows large sparse reads with full recovery", async () => {
+  const c = await client({ autoRead: { [tool]: { expectedFraction: 0.1 } } })
+  const small = { text: "x".repeat(48000) }
+  const large = { text: "x".repeat(60000) }
+  c.record(small, "small")
+  assert.deepEqual(await c.request(), { results: [small], tools: {} })
+  c.record(large, "large")
+  const { results: [inline, view] } = await c.request()
+  assert.deepEqual(inline, small)
+  assert.equal(view.$mcpOutput, "mcp_output_read")
+  assert.equal((await c.read({ ref: view.ref, path: "" })).$mcpOutput, "chunk")
+})
+
+test("autoRead budgets one follow-up, including the directory twice, and skips likely chunk chains", async () => {
+  const data = { pages: ["x".repeat(120000)] }
+  for (const [policy, readLimitBytes, useReader] of [
+    [{}, 128000, true], [{}, 16000, false], [{ expectedFraction: 0.9 }, 128000, false],
+    [{ expectedFraction: 0.9, overheadBytes: 11000 }, 128000, true],
+    [{ expectedFraction: 1, overheadBytes: 0 }, 128000, false],
+    [{ expectedFraction: -1 }, 128000, false], [{ expectedFraction: "0.1" }, 128000, false],
+    [{ overheadBytes: -1 }, 128000, false], [false, 128000, false], [null, 128000, false],
+  ]) {
+    const c = await client({ autoRead: { [tool]: policy }, readLimitBytes })
+    c.record(data)
+    const { results: [view], tools } = await c.request()
+    assert.equal(!!tools.mcp_output_read, useReader)
+    if (useReader) assert.deepEqual(await c.read({ ref: view.ref, path: "" }), data)
+    else assert.deepEqual(view, data)
+  }
+})
+
+test("autoRead counts the restored size, previews and the configured tool only", async () => {
+  const policy = { expectedFraction: 0.5, overheadBytes: 0 }
+  for (const options of [{ compactFullText: [tool] }, { previewReads: { [tool]: [{ path: "/pages" }] } }]) {
+    const c = await client({ autoRead: { [tool]: policy }, ...options })
+    const state = c.record()
+    assert.deepEqual(await c.request(), { tools: {}, results: [JSON.parse(state.content[0].text)] })
+  }
+  const legacy = await client({ autoRead: { "other.tool": policy } })
+  legacy.record()
+  assert.equal((await legacy.request()).results[0].$mcpOutput, "mcp_output_read")
+})

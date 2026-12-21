@@ -63,14 +63,15 @@ def response_events(model, number, tool, payload, call_id):
              "output_index": 0, "arguments": payload, "name": name},
         ])
     else:
-        text = {"type": "output_text", "text": "OK", "annotations": []}
+        answer = payload if payload is not None else "OK"
+        text = {"type": "output_text", "text": answer, "annotations": []}
         item = {"type": "message", "id": "msg_probe", "role": "assistant", "status": "completed",
                 "content": [text]}
         events.extend([
             {"type": "response.output_item.added", "output_index": 0,
              "item": {**item, "content": [], "status": "in_progress"}},
             {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
-             "content_index": 0, "delta": "OK"},
+             "content_index": 0, "delta": answer},
         ])
     events.append({"type": "response.output_item.done", "output_index": 0, "item": item})
     usage = {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
@@ -127,14 +128,18 @@ class Provider(http.server.BaseHTTPRequestHandler):
         tool, payload, call_id = None, None, CALL_ID
         if items:
             server.observed = items
-        elif PROMPT in json.dumps(body.get("input")) and server.steps:
+        elif server.prompt in json.dumps(body.get("input")) and server.steps:
             name = server.steps[0][0]
             if any(t.get("name") == name for t in body.get("tools", [])):
                 tool, payload, call_id = server.steps.pop(0)
-        if server.follow and PROMPT in json.dumps(body.get("input")) and "tools" in body:
+        if server.follow and server.prompt in json.dumps(body.get("input")) and "tools" in body:
             try:
                 args = server.follow(body)
-                if args is not None:
+                if isinstance(args, str):
+                    if not items:
+                        raise AssertionError("Missing source result")
+                    payload = args
+                elif args is not None:
                     if not items or not any(t.get("name") == "mcp_output_read" for t in body["tools"]):
                         raise AssertionError("Reader unavailable")
                     tool, payload = "mcp_output_read", json.dumps(args, separators=(",", ":"))
@@ -144,7 +149,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id))
 
 
-def run(commands, calls, program, options, setup=None, *, follow=None):
+def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT):
     """Return MCP receipts and matched tool output. Every trial has a fresh home."""
     binary = shutil.which("opencode")
     if not binary:
@@ -167,6 +172,8 @@ def run(commands, calls, program, options, setup=None, *, follow=None):
         config = {"providers": {"openai": {"settings": {"baseURL": endpoint, "transport": "http",
                                                          "encoding": "none"}}},
                   "permissions": permissions, "mcp": {"servers": servers}}
+        if max_bytes is not None:
+            config["tool_output"] = {"max_bytes": max_bytes}
         if options is not None:
             package = os.environ.get("PLUGIN_DIR", str(Path(__file__).resolve().parents[1]))
             config["plugins"] = [{"package": package, "options": options}]
@@ -176,7 +183,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None):
                     "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_CONFIG_CONTENT": json.dumps(config)})
         for kind in ("config", "data", "cache", "state"):
             env[f"XDG_{kind.upper()}_HOME"] = str(work / kind)
-        server.follow, server.failure = follow, None
+        server.prompt, server.follow, server.failure = prompt, follow, None
         server.requests, server.observed, server.steps = 0, None, []
         if setup:
             s, t, args = setup
@@ -188,7 +195,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None):
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
-            argv = [binary, "run", "--standalone", "--model", f"openai/{MODEL}", PROMPT]
+            argv = [binary, "run", "--standalone", "--model", f"openai/{MODEL}", prompt]
             with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
                 try:
