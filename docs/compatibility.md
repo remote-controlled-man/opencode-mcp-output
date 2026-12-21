@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 16 trials using four stdio tools.
+Responses endpoint. Each supported version gets 18 trials using five stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 16/16 |
-| 2.5.1 | Pass | Pass | 16/16 |
-| 2.6.0 | Pass | Pass | 16/16 |
-| 2.6.6 | Pass | Pass | 16/16 |
+| 2.5.0 | Pass | Pass | 18/18 |
+| 2.5.1 | Pass | Pass | 18/18 |
+| 2.6.0 | Pass | Pass | 18/18 |
+| 2.6.6 | Pass | Pass | 18/18 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -30,7 +30,9 @@ The compatibility cases are separate from the
 - Four trials compare default and deduplicated output on both routes.
   They require a unique warning, a nested source string and the same
   PNG, with the standalone source omitted only when enabled.
-- `npm test` separately checks the hook and package contents. No remote
+- Two trials combine a reversible OCR result with a warning and PNG,
+  one on each route. Separate [real calls](internal.md) use 2.6.6.
+- `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
 On 2.4.6 the nested hook saved the caption, but the outer call's metadata
@@ -60,7 +62,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Six test methods cover the 16
+an unpacked plugin to test that copy. Seven test methods cover the 18
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

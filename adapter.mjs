@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
+import { compactFullText } from "./restore.mjs"
 
 const fingerprint = (json) => createHash("sha256").update(json).digest("hex")
 const MIN_REPEAT_LENGTH = 256
+const plainBlock = part => Object.keys(part).every(key => key === "type" || key === "text")
 
 function isMirror(value, output) {
   try {
@@ -52,7 +54,7 @@ function groupedCaptions(json, files, records) {
   if (!positions.size) return texts
 }
 
-function restoreText(event, tools) {
+function restoreText(event, tools, compact) {
   const { content, metadata } = event.result
   const calls = metadata?.toolCalls
   if (metadata?.error || !Array.isArray(calls) || !calls.length) return
@@ -68,18 +70,28 @@ function restoreText(event, tools) {
   const json = content[0].text
   if (records.length === 1 && (records[0].plain || records[0].digest !== fingerprint(json))) return
   const texts = records.length === 1 ? records[0].texts : groupedCaptions(json, content.slice(1), records)
-  if (!texts?.length) return
+  let view
+  if (records.length === 1 && compact.has(records[0].tool) && plainBlock(content[0])) {
+    try {
+      view = compactFullText(JSON.parse(json), json)
+    } catch {
+      return
+    }
+  }
+  if (!texts?.length && !view) return
   const captions = texts.map((text) => ({ type: "text", text }))
-  event.result = { ...event.result, content: [...captions, ...content] }
+  const parts = view ? [{ ...content[0], text: view }, ...content.slice(1)] : content
+  event.result = { ...event.result, content: [...captions, ...parts] }
 }
 
 export function createHook(options = {}) {
   const tools = new Set(Array.isArray(options?.tools) ? options.tools.filter(t => typeof t === "string") : [])
   const allowMissingSchema = new Set(Array.isArray(options?.allowMissingSchema) ? options.allowMissingSchema : [])
   const deduplicate = new Set(Array.isArray(options?.deduplicate) ? options.deduplicate : [])
+  const compact = new Set(Array.isArray(options?.compactFullText) ? options.compactFullText : [])
   return (event) => {
     if (event.status !== "completed" || !event.result) return
-    if (event.tool === "execute" && !event.codemode) return restoreText(event, tools)
+    if (event.tool === "execute" && !event.codemode) return restoreText(event, tools, compact)
     const { info, result } = event
     const server = info?.options?.namespace
     if (!server || typeof info.name !== "string" || event.tool !== info.id) return
@@ -111,8 +123,7 @@ export function createHook(options = {}) {
     }
     if (typeof json !== "string") return
     // A block with annotations can carry information absent from the string.
-    const keep = part => part.type !== "text" || !embedded.has(part.text)
-      || Object.keys(part).some(key => key !== "type" && key !== "text")
+    const keep = part => part.type !== "text" || !embedded.has(part.text) || !plainBlock(part)
     if (event.codemode) {
       if (result.metadata?.mcpOutputProbe !== undefined) return
       // Keep the object available to the program. Correlate via its own row, never a global cache.
@@ -128,8 +139,14 @@ export function createHook(options = {}) {
       return
     }
     const content = result.content.filter(keep)
-    if (!texts.some(text => isMirror(text, result.output))) content.push({ type: "text", text: json })
-    else if (content.length === result.content.length) return
+    const mirrors = blocks.filter(block => isMirror(block.text, result.output))
+    const view = compact.has(tool) && compactFullText(result.output, json)
+    if (!mirrors.length) {
+      if (view && texts.includes(view)) return
+      content.push({ type: "text", text: view || json })
+    } else if (view && mirrors.length === 1 && plainBlock(mirrors[0])) {
+      content[content.indexOf(mirrors[0])] = { type: "text", text: view }
+    } else if (content.length === result.content.length) return
     event.result = { ...result, content }
   }
 }

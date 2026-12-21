@@ -15,13 +15,20 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.2.0.** Opt in per tool to omit long standalone copies of
+**New in v0.3.0.** For selected OCR and PDF tools, [send a reversible
+view](#compact-repeated-full-text) when `full_text` repeats the lines
+or pages. Code Mode still gets the original object. The next request
+uses a different JSON shape. The 12 measured cases used **36.90% fewer
+tool text tokens** than v0.2.0, or **32.60% fewer** against a control
+that also removed formatting whitespace on eligible results.
+
+**External duplicates.** Opt in per tool to omit long standalone copies of
 strings already in its JSON. The sample chart went from 2,477 to **1,292
 text tokens** on both routes, with the complete SVG still in `svg` and
 the native PNG unchanged. Standalone screenshots and PDF calls saved
 zero. These counts compare two plugin configurations using `o200k_base`.
 
-[Token measurements](docs/token-cost.md) · [Real tool experiments](docs/real-tools.md) · [Compatibility](docs/compatibility.md)
+[Charts](docs/token-cost.md) · [Long text across five servers](docs/nonchart.md) · [Reversible OCR and PDF results](docs/internal.md) · [Compatibility](docs/compatibility.md)
 
 ## Install
 
@@ -31,7 +38,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.2.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.3.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -59,7 +66,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.2.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.3.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -85,6 +92,42 @@ It never shortens a JSON field. No tokenizer runs in the plugin.
 Use this option when consumers can read the field directly. Leave it off
 if a separate block, its placement or its repetition matters. Remove
 `deduplicate` and restart to restore the default.
+
+## Compact repeated full text
+
+This is an independent opt-in. To try it with the tested servers, use
+these plugin options and substitute your own catalog names.
+
+```json
+{
+  "tools": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "compactFullText": ["vision.ocr_image", "reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"]
+}
+```
+
+Only single whole results qualify. The hook keeps the original tool
+value intact. Code Mode can read `r.full_text` before returning `r`.
+In the **outgoing text block**, a tagged `full_text/v1` object holds the
+original fields under `data`, with `data.full_text` set to null.
+The view carries either a line separator or the literal gaps between
+pages, plus a checksum. Keep the view intact, including key order.
+
+To reconstruct a saved view locally, feed just its JSON to Node 24.21
+from the plugin directory. This needs no model, session or second MCP call.
+
+```sh
+node restore.mjs < view.json > original.json
+```
+
+In JavaScript, use `import { restoreFullText } from "./opencode-mcp-output/restore.mjs"`
+and pass the parsed view to `restoreFullText(view)`. Package consumers
+can import from `opencode-mcp-output/restore`. The decoder throws on an
+invalid rule or checksum mismatch. Ordinary results need no decoding.
+
+Keep this option off when a consumer needs the original fields directly
+in the next request. A later resend of every recovered object would
+cost more text tokens overall. [See the measurements and limits](docs/internal.md).
 
 ## Try it with an actual chart
 

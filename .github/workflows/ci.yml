@@ -31,6 +31,8 @@ jobs:
           python3 -m pip install tiktoken==0.12.0
           python3 -m tests.cost > "$RUNNER_TEMP/tokens.md"
           diff -u docs/token-tables.md "$RUNNER_TEMP/tokens.md"
+          python3 -m tests.longtext.measure > "$RUNNER_TEMP/longtext.md"
+          diff -u docs/longtext-tables.md "$RUNNER_TEMP/longtext.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

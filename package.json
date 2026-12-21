@@ -1,14 +1,16 @@
 {
   "name": "opencode-mcp-output",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Keep MCP text, files and structured results together in OpenCode Direct and Code Mode.",
   "type": "module",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./restore": "./restore.mjs"
   },
   "files": [
     "index.js",
-    "adapter.mjs"
+    "adapter.mjs",
+    "restore.mjs"
   ],
   "license": "MIT",
   "repository": {

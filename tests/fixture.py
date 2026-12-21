@@ -9,6 +9,10 @@ BLUE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAI
 
 
 def sample(server):
+    if server == "scan":
+        lines = [{"text": "Line A. " * 80, "confidence": 1}, {"text": "终点"}]
+        value = {"lines": lines, "full_text": "\n".join(row["text"] for row in lines)}
+        return "read", value, ["Review the first line", BLUE, json.dumps(value)]
     if server == "diagram":
         source = 'graph "图"\n' * 40
         return "draw", {"parts": [{"source": source}]}, [source, BLUE, "Draft. Check the labels."]

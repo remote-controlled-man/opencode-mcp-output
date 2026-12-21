@@ -314,3 +314,123 @@ test("retain annotations and non-identical text even when a plain copy can be re
   after(nested)
   assert.deepEqual(nested.result.metadata.mcpOutputProbe.texts, [long, parts[1].text])
 })
+
+const lines = [{ text: "Library 713. ".repeat(40), bbox: [1, 2] }, { text: "终点 924", confidence: 1 }]
+const scan = { lines, full_text: lines.map(row => row.text).join("\n"), count: 2 }
+const selected = ["vision.read"]
+
+test("Direct replaces one plain mirror with a reversible view, leaving the typed value and files intact", async () => {
+  const mirror = text(JSON.stringify(scan, null, 2))
+  const e = call("vision", "read", [text("Warning"), mirror, image], scan)
+  const after = createHook({ tools: selected, compactFullText: selected })
+  after(e)
+  assert.equal(e.result.output, scan)
+  assert.equal(e.result.content.length, 3)
+  const view = JSON.parse(e.result.content[1].text)
+  assert.equal(view.$mcpOutput, "full_text/v1")
+  assert.equal(view.from, "lines")
+  assert.equal(view.join, "\n")
+  assert.deepEqual(view.data, { ...scan, full_text: null })
+  assert.deepEqual(e.result.content[0], text("Warning"))
+  assert.equal(e.result.content[2], image)
+  const { restoreFullText } = await import("opencode-mcp-output/restore")
+  assert.deepEqual(restoreFullText(view), scan)
+  assert.equal(view.data.full_text, null)
+  const once = structuredClone(e)
+  after(e)
+  assert.deepEqual(e, once)
+})
+
+test("Code Mode keeps the original pages for the program and restores exact headers, gaps and warnings", async () => {
+  const pages = [{ text: "alpha \n".repeat(80), page_number: 1 }, { text: "末页📚", page_number: 3 }]
+  const gaps = ["--- 第 1 页 ---\n", "\r\n\r\n--- 第 3 页 ---\n", "\tEnd"]
+  const full_text = gaps[0] + pages[0].text + gaps[1] + pages[1].text + gaps[2]
+  const pdf = { pages, full_text, warning: "Only selected pages" }
+  const after = createHook({ tools: selected, compactFullText: selected })
+  const e = call("vision", "read", [text(JSON.stringify(pdf)), image, text("Only selected pages")], pdf)
+  e.codemode = true
+  after(e)
+  assert.equal(e.result.output, pdf)
+  const row = { tool: selected[0], status: "completed", metadata: e.result.metadata }
+  const outer = execute(row, e.result.output)
+  outer.result.content.pop()
+  after(outer)
+  const [notice, payload, file] = outer.result.content
+  assert.deepEqual(notice, text(pdf.warning))
+  assert.equal(file, image)
+  const view = JSON.parse(payload.text)
+  assert.deepEqual(view.gaps, gaps)
+  const { restoreFullText } = await import("opencode-mcp-output/restore")
+  assert.deepEqual(restoreFullText(view), pdf)
+  assert.throws(() => restoreFullText({ ...view, gaps: [] }))
+  view.data.pages[0].text = "changed"
+  assert.throws(() => restoreFullText(view), /checksum/)
+  const projection = execute(row, pages)
+  const original = structuredClone(projection)
+  after(projection)
+  assert.deepEqual(projection, original)
+})
+
+test("skip small, ambiguous or unsafe views, including annotated Code Mode output", () => {
+  const config = { tools: selected, compactFullText: selected }
+  for (const opts of [{tools: selected}, { compactFullText: selected }, {tools: selected, compactFullText: ["vision.*"]}]) {
+    const e = call("vision", "read", [text(JSON.stringify(scan))], scan)
+    const prior = structuredClone(e)
+    createHook(opts)(e)
+    assert.deepEqual(e, prior)
+  }
+  const after = createHook(config)
+  for (const value of [
+    { ...scan, full_text: scan.full_text + " correction" },
+    { full_text: "x".repeat(260), lines: [{text:"x".repeat(260)}] },
+    { ...scan, lines: [null] },
+    { ...scan, $mcpOutput: "reserved" },
+    { full_text: scan.full_text, pages: [{text: "missing"}] },
+  ]) {
+    const e = call("vision", "read", [text(JSON.stringify(value))], value)
+    const prior = structuredClone(e)
+    after(e)
+    assert.deepEqual(e, prior)
+  }
+  const mirror = text(JSON.stringify(scan))
+  for (const parts of [[{...mirror, extra:true}], [mirror,mirror]]) {
+    const e = call("vision", "read", parts, scan)
+    after(e)
+    assert.equal(e.result.content, parts)
+  }
+  const e = call("vision", "read", [mirror], scan)
+  e.codemode = true
+  after(e)
+  const envelope = execute({ tool:selected[0], status:"completed", metadata:e.result.metadata }, scan)
+  envelope.result.content = [{ ...mirror, extra:true }]
+  after(envelope)
+  assert.deepEqual(envelope.result.content, [{ ...mirror, extra:true }])
+})
+
+
+test("unmirrored Direct results can compact while batches keep their full values and labels", async () => {
+  const { restoreFullText } = await import("opencode-mcp-output/restore")
+  const tools = [...selected, "docs.read"]
+  const after = createHook({ tools, compactFullText: tools })
+  const direct = call("vision", "read", [text("Scan"), image], scan)
+  after(direct)
+  assert.deepEqual(restoreFullText(JSON.parse(direct.result.content.at(-1).text)), scan)
+  assert.deepEqual(direct.result.content.slice(0, 2), [text("Scan"), image])
+  const a = call("vision", "read", [text("Scan"), image], scan)
+  const b = call("docs", "read", [text("Pages")], { ...scan, count: 3 })
+  const rows = [a, b].map((e, index) => {
+    e.codemode = true
+    after(e)
+    return { tool: tools[index], status: "completed", metadata: e.result.metadata }
+  })
+  const items = [b.result.output, a.result.output]
+  const outer = execute(rows[0], items)
+  outer.result.metadata.toolCalls = rows
+  outer.result.content.pop()
+  after(outer)
+  assert.deepEqual(outer.result.content, [
+    text("result[0] · docs.read"), text("Pages"),
+    text("result[1] · vision.read · files 1"), text("Scan"),
+    text(JSON.stringify(items)), image,
+  ])
+})

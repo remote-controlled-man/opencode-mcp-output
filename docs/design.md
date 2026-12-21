@@ -67,6 +67,23 @@ whether a consumer depends on a block's position. Keep such tools out
 of `deduplicate`. The cutoff protects short captions and makes no promise
 about token length. See [measurements and limitations](token-cost.md).
 
+## Reversible full text
+
+`compactFullText` changes the model-facing representation of an eligible
+single result. It runs after filtering independent captions. The Direct
+hook can replace a single plain JSON mirror or append a view where it
+would otherwise append JSON. Multiple or annotated mirrors stay intact.
+The outer Code Mode hook considers only a matching single-call digest.
+The nested program, batch matching, original output schema, files and
+server reply keep their existing contracts.
+
+The [codec](../restore.mjs) requires an exact ordered copy in the
+original. It serializes a candidate, decodes it, verifies its checksum
+and compares the recovered object to the input before using the view.
+It saves no original in a side cache. The length gate measures net UTF-16
+units saved against compact JSON. It cannot guarantee token savings.
+See [the format, controls and recovery costs](internal.md).
+
 ## Why use call metadata?
 
 - Leaving output unchanged has zero added cost and works well for tools

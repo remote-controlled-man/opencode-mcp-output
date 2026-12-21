@@ -7,7 +7,7 @@ import unittest
 from . import driver, fixture
 
 
-def observe(names, mode="code", select=True, result="a", concurrent=False, deduplicate=False):
+def observe(names, mode="code", select=True, result="a", concurrent=False, deduplicate=False, compact=False):
     calls = [(name, fixture.sample(name)[0], {}) for name in names]
     commands = {s: [sys.executable, "-I", fixture.__file__, s, "{receipt}"] for s in names}
     tools = [f"{s}.{t}" for s, t, _ in calls] if select else ["other.tool"]
@@ -19,6 +19,8 @@ def observe(names, mode="code", select=True, result="a", concurrent=False, dedup
     options = {"tools": tools}
     if deduplicate:
         options["deduplicate"] = tools
+    if compact:
+        options["compactFullText"] = tools
     receipts, output = driver.run(commands, calls, program if mode == "code" else None, options)
     if sorted(receipts) != sorted(t for _, t, _ in calls):
         raise AssertionError(f"Wrong invocation receipts: {receipts}")
@@ -61,6 +63,21 @@ class Compatibility(unittest.TestCase):
                     self.assertEqual(images, [fixture.BLUE])
                     self.assertEqual(driver.parse(texts.pop()), value)
                     self.assertEqual(texts, [parts[2]] if enabled else [parts[0], parts[2]])
+
+    def test_compact_full_text(self):
+        _, data, _ = fixture.sample("scan")
+        for mode in ("direct", "code"):
+            with self.subTest(mode=mode):
+                texts, images = observe(["scan"], mode, compact=True)
+                self.assertEqual(images, [fixture.BLUE])
+                caption, encoded = texts
+                self.assertEqual(caption, "Review the first line")
+                view = driver.parse(encoded)
+                self.assertEqual(view["$mcpOutput"], "full_text/v1")
+                self.assertEqual(view["from"], "lines")
+                self.assertEqual(view["join"], "\n")
+                self.assertEqual(view["data"], {**data, "full_text": None})
+                self.assertEqual(view["join"].join(x["text"] for x in view["data"]["lines"]), data["full_text"])
 
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
