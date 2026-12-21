@@ -1,0 +1,119 @@
+import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
+
+const fingerprint = (json) => createHash("sha256").update(json).digest("hex")
+
+function isMirror(value, output) {
+  try {
+    return isDeepStrictEqual(JSON.parse(value), output)
+  } catch {
+    return false
+  }
+}
+
+// Keep the program's JSON and OpenCode's files intact. Return no labels if even
+// one value or file cannot be assigned to exactly one complete call.
+function groupedCaptions(json, files, records) {
+  let value
+  try {
+    value = JSON.parse(json)
+    if (!value || typeof value !== "object" || JSON.stringify(value) !== json) return
+  } catch {
+    return
+  }
+  const entries = Object.entries(value)
+  if (entries.length !== records.length) return
+  const byValue = new Map(records.map(record => [record.digest, record]))
+  if (byValue.size !== records.length) return
+  const positions = new Map()
+  for (const [index, file] of files.entries()) {
+    if (typeof file.uri !== "string") return
+    positions.set(fingerprint(file.uri), index + 1)
+  }
+  if (positions.size !== files.length) return
+  const texts = []
+  for (const [key, item] of entries) {
+    const digest = fingerprint(JSON.stringify(item))
+    const record = byValue.get(digest)
+    if (!record || !Array.isArray(record.files)) return
+    byValue.delete(digest)
+    const numbers = []
+    for (const file of record.files) {
+      if (!positions.has(file)) return
+      numbers.push(positions.get(file))
+      positions.delete(file)
+    }
+    const path = Array.isArray(value) ? key : JSON.stringify(key)
+    const suffix = numbers.length ? " · files " + numbers.join(", ") : ""
+    texts.push("result[" + path + "] · " + record.tool + suffix)
+    for (const text of record.texts) texts.push(text)
+  }
+  if (!positions.size) return texts
+}
+
+function restoreText(event, tools) {
+  const { content, metadata } = event.result
+  const calls = metadata?.toolCalls
+  if (metadata?.error || !Array.isArray(calls) || !calls.length) return
+  if (!Array.isArray(content) || content[0]?.type !== "text" || typeof content[0].text !== "string") return
+  if (content.slice(1).some((part) => part?.type !== "file")) return
+  const records = []
+  for (const row of calls) {
+    if (row?.status !== "completed" || !tools.has(row.tool)) return
+    const saved = row.metadata?.mcpOutputProbe
+    if (saved?.tool !== row.tool || !Array.isArray(saved.texts) || !saved.texts.every(t => typeof t === "string")) return
+    records.push(saved)
+  }
+  const json = content[0].text
+  if (records.length === 1 && (records[0].plain || records[0].digest !== fingerprint(json))) return
+  const texts = records.length === 1 ? records[0].texts : groupedCaptions(json, content.slice(1), records)
+  if (!texts?.length) return
+  const captions = texts.map((text) => ({ type: "text", text }))
+  event.result = { ...event.result, content: [...captions, ...content] }
+}
+
+export function createHook(options = {}) {
+  const tools = new Set(Array.isArray(options?.tools) ? options.tools.filter(t => typeof t === "string") : [])
+  const allowMissingSchema = new Set(Array.isArray(options?.allowMissingSchema) ? options.allowMissingSchema : [])
+  return (event) => {
+    if (event.status !== "completed" || !event.result) return
+    if (event.tool === "execute" && !event.codemode) return restoreText(event, tools)
+    const { info, result } = event
+    const server = info?.options?.namespace
+    if (!server || typeof info.name !== "string" || event.tool !== info.id) return
+    const tool = server + "." + info.name.replace(/[^a-zA-Z0-9_-]/g, "_")
+    if (!tools.has(tool)) return
+    const hasSchema = info.output && Object.keys(info.output).length > 0
+    if (!hasSchema && !allowMissingSchema.has(tool)) return
+    const plain = !hasSchema && event.codemode && typeof result.output === "string"
+    if (!plain && (!result.output || typeof result.output !== "object")) return
+    if (!Array.isArray(result.content) || !result.content.length) return
+    if (result.content.some((part) => part?.type !== "text" && part?.type !== "file")) return
+    let json
+    try {
+      json = JSON.stringify(result.output)
+    } catch {
+      // Other hooks can supply values that are not MCP JSON.
+      return
+    }
+    if (typeof json !== "string") return
+    const texts = result.content.filter((part) => part.type === "text").map((part) => part.text)
+    if (!texts.every(t => typeof t === "string")) return
+    if (plain && texts.join("\n") !== result.output) return
+    const captions = plain ? texts : texts.filter((text) => !isMirror(text, result.output))
+    if (event.codemode) {
+      if (result.metadata?.mcpOutputProbe !== undefined) return
+      // Keep the object available to the program. Correlate via its own row, never a global cache.
+      const files = result.content.filter(part => part.type === "file")
+      if (!files.every(file => typeof file.uri === "string")) return
+      const saved = {
+        tool, plain, texts: captions, digest: fingerprint(json),
+        files: files.map(file => fingerprint(file.uri)),
+      }
+      event.result = { ...result, metadata: { ...result.metadata, mcpOutputProbe: saved } }
+      return
+    }
+    if (captions.length !== texts.length) return
+    event.result = { ...result, content: [...result.content, { type: "text", text: json }] }
+  }
+}

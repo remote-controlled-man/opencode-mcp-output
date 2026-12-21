@@ -1,0 +1,160 @@
+# OpenCode MCP Output
+
+[![CI](https://github.com/remote-controlled-man/opencode-mcp-output/actions/workflows/ci.yml/badge.svg)](https://github.com/remote-controlled-man/opencode-mcp-output/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Keep an MCP tool’s text, native images and structured result together in
+the next OpenCode request. The plugin runs locally, acts only on tools you
+select, and leaves the JavaScript return value and MCP server unchanged.
+
+A chart illustrates why this matters. With the same ECharts tool reply,
+OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
+
+| Route | Without the plugin | With the plugin |
+| --- | --- | --- |
+| Direct | SVG text and PNG | SVG text, PNG and JSON |
+| Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG |
+
+**Check the cost first.** This chart already contained the SVG in a JSON
+field. The separate SVG block cost an extra **1,185 text tokens** in Code
+Mode. If the nested field is enough, leave the tool off the list.
+[Token measurements](docs/token-cost.md) · [Real tool experiments](docs/real-tools.md) · [Compatibility](docs/compatibility.md)
+
+## Install
+
+Tested with OpenCode CLI **2.5.0, 2.5.1, 2.6.0 and 2.6.6**. Use 2.6.6
+to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
+
+Clone the tagged directory beside your project's `opencode.jsonc`.
+
+```sh
+git clone --depth 1 --branch v0.1.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+```
+
+Merge the following entry into the existing `plugins` array. Use the
+directory containing `index.js`. An absolute path also works. OpenCode
+provides the plugin SDK. No build or separate package installation is required.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "./opencode-mcp-output",
+      "options": {
+        "tools": ["chart.render_echart"]
+      }
+    }
+  ]
+}
+```
+
+Restart OpenCode. Replace `chart.render_echart` with your exact
+`server.tool` path from the Code Mode catalog. For example, use
+`maps.read-legend` for `tools.maps["read-legend"]`. An empty list enables
+nothing. Wildcards have no effect. This entry does not register a server
+or grant permissions. Remove it and restart to disable the plugin.
+
+The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
+supports Git packages. To install directly from GitHub on 2.6.6, use
+`github:remote-controlled-man/opencode-mcp-output#v0.1.0` as the
+`package` value in place of the directory. Keep the same options.
+Allow the initial download to complete before testing. Use only one entry.
+
+## Try it with an actual chart
+
+The [example configuration](examples/opencode.json) includes a pinned
+ECharts MCP server and the local plugin. It needs Node.js and npm. Review
+it before merging it into a project. From the project directory, install
+the example server once before starting OpenCode.
+
+```sh
+npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
+```
+
+The example uses the macOS or Linux executable path. Keep the generated
+`.mcp/chart/node_modules` out of version control. In a new OpenCode
+session, try this prompt.
+
+> Use chart.render_echart once to draw a bar chart with A = 4 and B = 7.
+> Request both SVG and PNG, and return the complete tool result in Code Mode.
+
+For a deterministic test without a model, run the
+[local compatibility checks](docs/compatibility.md#run-one-version).
+A model can choose a different program or extract only selected fields.
+
+### One result
+
+```js
+const chart = await tools.chart.render_echart({
+  option: {
+    xAxis: { type: "category", data: ["A", "B"] },
+    yAxis: { type: "value" },
+    series: [{ type: "bar", data: [4, 7] }]
+  },
+  formats: ["svg", "png"],
+  width: 320, height: 200, devicePixelRatio: 1
+})
+return chart
+```
+
+In Direct mode, the plugin appends JSON text only if an entire text block
+does not already encode the same value. In Code Mode, returning the complete
+object lets the plugin restore the original text. Returning only
+`chart.width` leaves that projection alone. Native files remain in place.
+
+### Several results
+
+```js
+const [a, b] = await Promise.all([
+  tools.chart.render_echart(firstOptions),
+  tools.chart.render_echart(secondOptions)
+])
+return { second: b, first: a }
+```
+
+Use two distinct option objects. When both calls and files match uniquely,
+the plugin adds a label before each tool's text, for example
+`result["second"] · chart.render_echart · files 2`. Array indexes start at
+zero and file numbers at one. It preserves the combined JSON and file order.
+If calls are unselected, results or files repeat, or the program adds logs
+or omits a value, the plugin skips the entire batch.
+[How matching works](docs/design.md)
+
+### Servers without an output schema
+
+For a tool that omits `outputSchema`, list its name in **both** `tools`
+and `allowMissingSchema` in the plugin options.
+
+```json
+{
+  "tools": ["screen.take_screenshot", "pdf.pdf_render_pages"],
+  "allowMissingSchema": ["screen.take_screenshot", "pdf.pdf_render_pages"]
+}
+```
+
+OpenCode can infer an object from JSON-formatted text. The plugin cannot
+distinguish that from server-provided structured data when the schema is
+absent. A plain string matching the source text can participate in a
+batch. A single plain string is left alone.
+
+## Privacy and scope
+
+Select only tools whose full output may be shared with your provider.
+Text and digests are copied to nested call metadata that OpenCode may
+retain even if the program returns selected fields. Names identify tools
+in OpenCode's namespace. Avoid collisions with other tools or plugins.
+The plugin makes no network requests and writes no files itself.
+
+Measurements cover the next Responses request. Provider-side truncation,
+model interpretation, other transports and desktop rendering are outside
+these checks. The plugin cannot reconstruct a discarded image.
+
+## Development
+
+Use Node 24 and Python 3.12. `npm test` runs the hook and package tests.
+`npm run test:compat` runs real OpenCode processes with local synthetic
+servers. [CI and reproduction](docs/compatibility.md) explain prerequisites.
+The [research project](https://github.com/remote-controlled-man/mcp-output-probe)
+provides the original experimental method. This repository runs independently.
+
+[MIT license](LICENSE)

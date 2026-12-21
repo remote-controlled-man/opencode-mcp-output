@@ -1,0 +1,72 @@
+# How the plugin matches results
+
+One hook handles both Direct and Code Mode. The design assumes one
+OpenCode process owns execution. There is no service, persistent plugin
+database or background worker. The design is worth recording because a
+return-shape change would affect existing programs and retained metadata.
+
+## Required behavior
+
+| Requirement | Check |
+| --- | --- |
+| R1. Change only named successful tools and preserve typed returns. | Test unselected names, missing schemas, errors and object identity in the [hook tests](../tests/adapter.test.mjs). |
+| R2. Deliver separate text, files and JSON where the server supplied them. | Compare matched client requests with [real tool replies](real-tools.md) and verify PNG bytes. |
+| R3. Avoid guessing across calls and leave projections intact. | Exercise reversed order, repeated values, duplicate images, missing rows and partial returns in [compatibility tests](../tests/compat.py). |
+
+## Contract
+
+[OpenCode's MCP adapter](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/mcp.ts#L137-L149)
+turns the server reply into a JavaScript value and text or file blocks.
+[The entry point](../index.js) registers `execute.after`.
+[The adapter](../adapter.mjs) checks the exact configured name, completion
+state, result shape and schema. Without a schema, the name needs a second
+explicit opt-in. It never reads or changes server permissions.
+
+- **Direct** preserves content and appends serialized JSON unless a
+  complete text block already parses to the same value. Key order and
+  formatting do not affect this mirror check.
+- **Nested Code Mode** keeps non-mirror captions, the tool name, a flag
+  for plain text, and SHA-256 digests of the serialized value and file URIs
+  on the call's own `mcpOutputProbe` metadata. An existing field is left
+  alone. No image bytes are copied to that field.
+- **Outer Code Mode** restores standalone captions for a single matching
+  object. For multiple calls, it matches every element or field of a
+  top-level array or object to exactly one call. It also matches every
+  outgoing file URI to one source file. Only a complete one-to-one match
+  adds text labels and captions. The combined JSON and file positions stay
+  intact. A plain string can participate only in a batch.
+
+The batch check compares the exact compact JSON that OpenCode returns.
+Formatting, key reordering inside a result, truncation and logs can
+prevent a match. Equal bytes do not prove which program produced them.
+Only ordinary JSON values representable in JavaScript are in scope.
+
+## Why use call metadata?
+
+- Leaving output unchanged has zero added cost and works well for tools
+  whose embedded fields suffice. It does not recover missing blocks (R2).
+- Wrapping every result with captions and image references would convey
+  identity explicitly but would break existing property access (R1).
+- Matching complete values and files inside the current execution keeps
+  programs unchanged and rejects ambiguity (R1–R3). This is the chosen
+  approach. Prefer native client associations if they become available.
+
+The three-tool example processes three values and three PNGs totaling
+16,633 bytes. The plugin processes serialized data in proportion to its
+size and builds lookup tables per execution. There is no fixed hosting
+cost. Provider costs depend on [added input tokens](token-cost.md).
+Long captions can exhaust the client's metadata budget before matching.
+
+## Limits and recovery
+
+Missing captions can signal a changed hook or omitted metadata. Missing
+labels can mean that a file repeated or the program transformed a value.
+Excess context can come from a long string already present in a JSON field.
+The plugin cannot undo files forwarded by the client or recover discarded
+blocks. Start with one non-sensitive call. On the first unexpected
+association or disclosure, remove the entry and restart OpenCode.
+This stops further changes. It cannot retract a request already sent or
+remove saved session metadata. No data migration is required.
+
+Whether other providers preserve block ordering and whether models use
+these labels correctly remain open questions.

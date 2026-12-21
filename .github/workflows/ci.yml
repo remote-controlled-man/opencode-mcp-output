@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Unit tests, package and token counts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: npm test
+      - run: python3 -m unittest -v tests.test_cost
+      - name: Reproduce the text-token tables
+        run: |
+          python3 -m pip install tiktoken==0.12.0
+          python3 -m tests.cost > "$RUNNER_TEMP/tokens.md"
+          diff -u docs/token-tables.md "$RUNNER_TEMP/tokens.md"
+
+  compatibility:
+    name: OpenCode ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['2.5.0', '2.5.1', '2.6.0', '2.6.6']
+    env:
+      OPENCODE_EXPECT_VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install the selected CLI and unpack the plugin
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund --no-save "@opencode/cli@$OPENCODE_EXPECT_VERSION"
+          node "$RUNNER_TEMP/cli/node_modules/@opencode/cli/postinstall.mjs"
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+          archive=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "PLUGIN_DIR=$RUNNER_TEMP/package" >> "$GITHUB_ENV"
+      - run: npm run test:compat

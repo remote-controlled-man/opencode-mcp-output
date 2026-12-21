@@ -1,0 +1,54 @@
+"""Three local MCP tools with different data shapes and block ordering."""
+
+import json
+from pathlib import Path
+import sys
+
+RED = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+BLUE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC"
+
+
+def sample(server):
+    if server == "weather":
+        return "now", {"celsius": 15}, ["Cloudy", BLUE]
+    if server == "catalog":
+        return "find_item", {"items": [{"id": 7, "inStock": True}], "next": None}, ["目录", RED, "only one"]
+    return "legend", {"units": "km", "levels": [1, 5]}, [BLUE, "海拔", RED, "scale"]
+
+
+def serve(server, receipt):
+    """Separate stdio tools with different contracts and content order."""
+    tool, value, parts = sample(server)
+    content = [{"type": "image", "mimeType": "image/png", "data": item} if item in (BLUE, RED)
+               else {"type": "text", "text": item} for item in parts]
+    if server == "maps":
+        content.insert(1, {"type": "text", "text": json.dumps(value, sort_keys=True, indent=2)})
+    schema = {"type": "object", "properties": {key: {} for key in value}, "required": list(value)}
+    called = False
+    for line in sys.stdin:
+        req = json.loads(line)
+        if "id" not in req:
+            continue
+        if req["method"] == "initialize":
+            result = {"protocolVersion": req["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": server, "version": "1.0.0"}}
+        elif req["method"] == "tools/list":
+            result = {"tools": [{"name": tool, "inputSchema": {"type": "object", "properties": {}},
+                                 "outputSchema": schema, "description": "Return the sample."}]}
+        elif req["method"] == "tools/call" and req["params"]["name"] == tool:
+            result = {"structuredContent": value, "content": content, "isError": False}
+            if server == "catalog" and called:
+                result["content"] = [{"type": "text", "text": "second call"},
+                                     {"type": "image", "mimeType": "image/png", "data": BLUE}]
+            called = True
+            with receipt.open("a", encoding="utf-8") as stream:
+                print(json.dumps(req["params"]["name"]), file=stream)
+        elif req["method"] == "ping":
+            result = {}
+        else:
+            raise ValueError("Unexpected fixture method")
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}), flush=True)
+
+
+if __name__ == "__main__":
+    serve(sys.argv[1], Path(sys.argv[2]))

@@ -1,0 +1,197 @@
+"""Drive OpenCode via a scripted Responses endpoint. Adapted from MCP Output Probe v0.2.0."""
+
+import gzip
+import http.server
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+
+
+MODEL = "gpt-5.5"
+PROMPT = "Use the requested local MCP tools, then say OK."
+CALL_ID = "call_mcp_output_probe"
+
+
+def parse(text):
+    def unique(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return value
+    return json.loads(text, object_pairs_hook=unique)
+
+
+def check_version():
+    version = subprocess.check_output(["opencode", "--version"], text=True, timeout=30).strip()
+    expected = os.environ.get("OPENCODE_EXPECT_VERSION")
+    if expected and version != "opencode v" + expected:
+        raise AssertionError(f"Expected {expected}, got {version}")
+    print(version, flush=True)
+
+
+def response_events(model, number, tool, payload, call_id):
+    response = {"id": f"resp_probe_{number}", "object": "response", "created_at": 0,
+                "model": model, "status": "in_progress", "output": []}
+    events = [{"type": "response.created", "response": response}]
+    if tool == "execute":
+        program = payload
+        item = {"type": "custom_tool_call", "id": "ctc_" + call_id, "call_id": call_id,
+                "name": tool, "input": program, "status": "completed"}
+        events.extend([
+            {"type": "response.output_item.added", "output_index": 0,
+             "item": {**item, "input": "", "status": "in_progress"}},
+            {"type": "response.custom_tool_call_input.delta", "item_id": item["id"],
+             "output_index": 0, "delta": program},
+            {"type": "response.custom_tool_call_input.done", "item_id": item["id"],
+             "output_index": 0, "input": program},
+        ])
+    elif tool:
+        name = tool
+        item = {"type": "function_call", "id": "fc_" + call_id, "call_id": call_id,
+                "name": name, "arguments": payload, "status": "completed"}
+        events.extend([
+            {"type": "response.output_item.added", "output_index": 0,
+             "item": {**item, "arguments": "", "status": "in_progress"}},
+            {"type": "response.function_call_arguments.delta", "item_id": item["id"],
+             "output_index": 0, "delta": payload},
+            {"type": "response.function_call_arguments.done", "item_id": item["id"],
+             "output_index": 0, "arguments": payload, "name": name},
+        ])
+    else:
+        text = {"type": "output_text", "text": "OK", "annotations": []}
+        item = {"type": "message", "id": "msg_probe", "role": "assistant", "status": "completed",
+                "content": [text]}
+        events.extend([
+            {"type": "response.output_item.added", "output_index": 0,
+             "item": {**item, "content": [], "status": "in_progress"}},
+            {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
+             "content_index": 0, "delta": "OK"},
+        ])
+    events.append({"type": "response.output_item.done", "output_index": 0, "item": item})
+    usage = {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
+             "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 2}
+    events.append({"type": "response.completed", "response": {**response, "status": "completed",
+                   "output": [item], "usage": usage}})
+    return "".join(f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': index})}\n\n"
+                   for index, event in enumerate(events)).encode("utf-8")
+
+
+class Provider(http.server.BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def log_message(self, *_args):
+        pass
+
+    def reply(self, content_type, data):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.split("?", 1)[0] != "/v1/models":
+            self.send_error(404)
+            return
+        self.reply("application/json", json.dumps({"object": "list", "data": [
+            {"id": MODEL, "object": "model", "owned_by": "fixture"}]}).encode())
+
+    def do_POST(self):
+        if self.path.split("?", 1)[0] not in ("/v1/responses", "/responses"):
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 1 or length > 8 * 1024 * 1024:
+                self.send_error(413)
+                return
+            raw = self.rfile.read(length)
+            if self.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise ValueError("Responses request must be an object")
+        except (OSError, ValueError, EOFError):
+            self.send_error(400)
+            return
+        server = self.server
+        server.requests += 1
+        items = [x for x in body.get("input", []) if x.get("call_id") == CALL_ID]
+        tool, payload, call_id = None, None, CALL_ID
+        if items:
+            server.observed = items
+        elif PROMPT in json.dumps(body.get("input")) and server.steps:
+            name = server.steps[0][0]
+            if any(t.get("name") == name for t in body.get("tools", [])):
+                tool, payload, call_id = server.steps.pop(0)
+        self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id))
+
+
+def run(commands, calls, program, options, setup=None):
+    """Return MCP receipts and matched tool output. Every trial has a fresh home."""
+    binary = shutil.which("opencode")
+    if not binary:
+        raise RuntimeError("Install @opencode/cli and put opencode on PATH")
+    with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        receipt = work / "receipt"
+        servers = {s: {"type": "local", "command": [str(x).replace("{receipt}", str(receipt)) for x in command]}
+                   for s, command in commands.items()}
+        if program is None:
+            for spec in servers.values():
+                spec["codemode"] = False
+        permissions = [{"action": f"{s}_{t}", "resource": "*", "effect": "allow"}
+                       for s, t, _ in calls + ([setup] if setup else [])]
+        if program is None:
+            permissions.append({"action": "execute", "resource": "*", "effect": "deny"})
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
+        config = {"providers": {"openai": {"settings": {"baseURL": endpoint, "transport": "http",
+                                                         "encoding": "none"}}},
+                  "permissions": permissions, "mcp": {"servers": servers}}
+        if options is not None:
+            package = os.environ.get("PLUGIN_DIR", str(Path(__file__).resolve().parents[1]))
+            config["plugins"] = [{"package": package, "options": options}]
+        env = {k: os.environ[k] for k in ("PATH", "USER", "LANG", "TMPDIR", "TERM") if k in os.environ}
+        env.update({"HOME": tmp, "NO_PROXY": "127.0.0.1", "OPENAI_API_KEY": "sk-local-fixture-only",
+                    "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
+                    "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_CONFIG_CONTENT": json.dumps(config)})
+        for kind in ("config", "data", "cache", "state"):
+            env[f"XDG_{kind.upper()}_HOME"] = str(work / kind)
+        server.requests, server.observed, server.steps = 0, None, []
+        if setup:
+            s, t, args = setup
+            server.steps.append((f"{s}_{t}", json.dumps(args), "setup") if program is None else
+                                ("execute", f"return await tools.{s}.{t}({json.dumps(args)})", "setup"))
+        s, t, args = calls[0]
+        target = (f"{s}_{t}", json.dumps(args), CALL_ID) if program is None else ("execute", program, CALL_ID)
+        server.steps.append(target)
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        try:
+            argv = [binary, "run", "--standalone", "--model", f"openai/{MODEL}", PROMPT]
+            with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+                try:
+                    status = proc.wait(timeout=90)
+                finally:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+        finally:
+            server.shutdown()
+            thread.join()
+        if status or server.steps or not server.observed or not receipt.exists():
+            raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
+                                 f"receipt={receipt.exists()}, output={bool(server.observed)}")
+        call, reply = server.observed
+        if call["name"] != target[0] or (call["input"] != program if program else parse(call["arguments"]) != args):
+            raise AssertionError("unexpected tool call")
+        return [parse(line) for line in receipt.read_text(encoding="utf-8").splitlines()], reply["output"]

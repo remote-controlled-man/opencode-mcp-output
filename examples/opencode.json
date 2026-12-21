@@ -1,0 +1,18 @@
+{
+  "plugins": [
+    {
+      "package": "./opencode-mcp-output",
+      "options": {
+        "tools": ["chart.render_echart"]
+      }
+    }
+  ],
+  "mcp": {
+    "servers": {
+      "chart": {
+        "type": "local",
+        "command": ["./.mcp/chart/node_modules/.bin/echarts-mcp"]
+      }
+    }
+  }
+}

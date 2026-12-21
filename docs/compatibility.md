@@ -1,0 +1,67 @@
+# OpenCode compatibility
+
+The supported test matrix runs the real CLI with a local, scripted
+Responses endpoint. Each version gets 12 trials using three stdio tools.
+The CLI starts in a fresh working directory with temporary config and
+storage. No model credentials are needed.
+
+| OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
+| --- | --- | --- | --- |
+| 2.4.6 | Pass | Missing captions and batch labels | 9/12, unsupported |
+| 2.5.0 | Pass | Pass | 12/12 |
+| 2.5.1 | Pass | Pass | 12/12 |
+| 2.6.0 | Pass | Pass | 12/12 |
+| 2.6.6 | Pass | Pass | 12/12 |
+
+[CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
+using a freshly unpacked npm package. The tests check that the intended
+binary ran. We make no compatibility claim for untested releases.
+The compatibility cases are separate from the
+[26 real server observations](real-tools.md), which use 2.6.6.
+
+## What the tests catch
+
+- Eight trials cover two tools, Direct and Code Mode, with each tool
+  selected or unselected. They check exact captions, nested values, a
+  formatted JSON mirror and PNG bytes.
+- Four Code Mode trials cover returning only selected fields, repeated
+  structured values, duplicate files, and concurrent calls whose results
+  return in reverse order.
+- `npm test` separately checks the hook and package contents. No remote
+  server or OpenCode installation is required for those tests.
+
+On 2.4.6 the nested hook saved the caption, but the outer call's metadata
+did not contain it. [The 2.4.6 implementation](https://github.com/anomalyco/opencode/blob/v2.4.6/packages/core/src/codemode/tool.ts#L770-L775)
+collects files and returns the tool value. [Version 2.5.0](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/codemode/tool.ts#L778-L794)
+also copies metadata to each call row, subject to a size budget. A
+cross-session lookup would risk matching unrelated calls. Use a tested
+release for Code Mode. Running the same suite on 2.4.6 reports three
+failures, including both selected single tools.
+
+## Run one version
+
+Use Node 24, npm and Python 3.12 from the repository root on macOS or
+Linux. The CLI install and the first tokenizer run need network access.
+The test endpoint listens on loopback.
+
+```sh
+set -eu
+npm test
+python3 -B -m unittest tests.test_cost
+export OPENCODE_EXPECT_VERSION=2.6.6
+deps="$(mktemp -d)"
+npm install --prefix "$deps" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "@opencode/cli@$OPENCODE_EXPECT_VERSION"
+node "$deps/node_modules/@opencode/cli/postinstall.mjs"
+export PATH="$deps/node_modules/.bin:$PATH"
+npm run test:compat
+```
+
+Change the version before installation to repeat another row. The suite
+uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
+an unpacked plugin to test that copy. Five test methods cover the 12
+client trials. A missing call receipt, wrong program, missing output,
+nonzero exit or timeout fails the test.
+
+When reporting differences include your OS, CLI version, mode, a
+synthetic reproduction and the changed blocks. Keep raw prompts, client
+settings, paths and logs private.
