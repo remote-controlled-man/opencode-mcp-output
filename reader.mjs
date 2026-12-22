@@ -162,6 +162,22 @@ function directory(ref, data, picks, guarded) {
     metadata: Object.keys(metadata).length ? metadata : undefined, preview })
 }
 
+function promptTarget(text, data) {
+  if (typeof text !== "string") return
+  if (text.includes("`")) {
+    const literal = /\bJSON Pointer\s+`(\/[^\r\n`]*)`/i.exec(text)
+    if (literal && text.split("`").length === 3) return [{path: literal[1]}]
+    return
+  }
+  if (!Array.isArray(data.pages)) return
+  const match = /\bpage\s+([1-9][0-9]*)\b|第\s*([1-9][0-9]*)\s*页/i.exec(text)
+  if (!match || /\p{N}/u.test(text.slice(0, match.index) + text.slice(match.index + match[0].length))) return
+  if (data.total_pages !== data.pages.length ||
+      !data.pages.every((page, i) => page?.page_number === i + 1 && typeof page.text === "string")) return
+  const index = Number(match[1] ?? match[2]) - 1
+  if (index < data.pages.length) return [{path: "/pages/" + index}]
+}
+
 function useDirectory(policy, text, data, view, limit, message) {
   if (policy === undefined) return true
   if (!policy || typeof policy !== "object" || Array.isArray(policy)) return false
@@ -205,6 +221,7 @@ export async function setup(ctx) {
   const configured = names => Array.isArray(names) ? names.filter(t => selected.has(t)) : []
   const guarded = new Set(configured(ctx.options.guardedFirstRead))
   const first = new Set([...configured(ctx.options.firstRead), ...guarded])
+  const automatic = new Set(configured(ctx.options.autoPreview).filter(t => !first.has(t)))
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -218,7 +235,10 @@ export async function setup(ctx) {
   async function records(scope) {
     const rows = new Map()
     const seen = new Set()
+    let previous
     for (const message of await ctx.session.context({sessionID: scope.sessionID})) {
+      const prompt = previous?.type === "user" ? previous.text : undefined
+      previous = message
       if (message.type !== "assistant" || message.agent !== scope.agent) continue
       for (const part of message.content) {
         if (part.type !== "tool" || part.state.status !== "completed") continue
@@ -232,6 +252,9 @@ export async function setup(ctx) {
         if (!mark || metadata.truncated || !selected.has(mark.tool) || !Array.isArray(content)) continue
         const text = content[mark.index]?.text
         if (!text || reference(scope, part.id, mark.tool, text) !== mark.ref) continue
+        const auto = automatic.has(mark.tool)
+        const retainedBytes = auto ? Buffer.byteLength(text) : 0
+        if (auto && retainedBytes < 16 * 1024) continue
         try {
           const saved = JSON.parse(text)
           const data = mark.compact ? restoreFullText(saved) : saved
@@ -242,7 +265,12 @@ export async function setup(ctx) {
           const picks = chosen?.picks
           const protect = guarded.has(mark.tool)
           if (protect && !picks) continue
-          const view = directory(mark.ref, data, picks ?? ctx.options.previewReads?.[mark.tool], protect)
+          if (auto && (data.warning || data.truncated || data.is_truncated || data.isTruncated ||
+              data.hasMore || data.has_more || message.content.filter(p => p.type === "tool").length !== 1)) continue
+          const targets = picks ?? ctx.options.previewReads?.[mark.tool] ?? (auto ? promptTarget(prompt, data) : undefined)
+          if (auto && !targets) continue
+          const view = directory(mark.ref, data, targets, protect || auto)
+          if (auto && Buffer.byteLength(view) * 4 > retainedBytes) continue
           if (text.length - view.length < 512) continue
           if (picks === undefined && !useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
           rows.set(part.id, { ...mark, text, data, view })
@@ -260,7 +288,7 @@ export async function setup(ctx) {
       async execute(args, scope) {
         for (const row of (await records(scope)).values()) {
           if (row.ref !== args.ref) continue
-          const result = read(row.data, args, batch, guarded.has(row.tool))
+          const result = read(row.data, args, batch, guarded.has(row.tool) || automatic.has(row.tool))
           return { content: encode(result, args.chunk, limit) }
         }
         throw new Error("Unavailable result")

@@ -152,7 +152,47 @@ response to `{"$mcpOutput":"partial","items":[...]}`. Each item carries
 either `value` and an optional `resolvedPath`, or `error`, in input order.
 Malformed batches still fail. Successful batches retain the ordinary
 array format. Both forms use the same byte limit and chunk protocol.
-Tools outside the guarded list retain strict pointer semantics.
+These corrections and partial batches apply to both `guardedFirstRead`
+and active `autoPreview` tools. Other tools retain strict pointer
+semantics.
+
+### Automatic previews
+
+[`autoPreview`](auto.md) applies after an eligible single call. The
+local source input stays unchanged. The reader follows the normal
+visibility rules. A dynamic reader can shorten the initial request,
+but changes the tool catalog when a preview appears. That change can
+reduce prompt cache reuse. A separate `stableReader` opt-in still
+keeps the reader visible.
+
+1. Intersect exact tool names with `tools` and `onDemand`. Existing
+   first-call selectors take precedence. Require an intact matching
+   block of at least 16,384 UTF-8 bytes, measured **after** any
+   reversible compression. The host must have retained that block.
+2. Reject multiple tool parts in the assistant message and truthy
+   `warning`, `truncated`, `is_truncated`, `isTruncated`, `has_more`
+   or `hasMore` on the original. If `previewReads` is configured,
+   use those targets. Otherwise inspect only the user text immediately
+   preceding the assistant message that owns the call. Later questions
+   cannot redirect an old reference. No user text is stored by the plugin.
+3. With backticks present, look for one backtick pair containing a
+   slash-prefixed path after “JSON Pointer”. Otherwise look for
+   “page N” or “第 N 页”, with a positive decimal integer without
+   leading zeros and no other numeric characters. Check that
+   `total_pages` equals the length of `pages`, each `page_number` is
+   the expected one-based integer, each record has string `text` and
+   the requested page exists. Select the whole record. A mention is
+   only a hint. The plugin cannot infer whether related pages are needed.
+4. Build the guarded directory with the original reference, field
+   types, array lengths, scalar metadata and selected values. Keep it
+   only if it occupies at most one quarter of the retained bytes and
+   passes the existing 512 UTF-16 code unit savings check. A configured
+   `autoRead` policy remains an additional condition. No eligible
+   target means inline delivery, never an empty directory.
+5. Reuse the same resolution logic for future reads. The original
+   session and agent, the retained result and the current configuration
+   still have to match. If the original question leaves the active
+   context, the inferred preview may no longer be available.
 
 ### Choosing a directory
 

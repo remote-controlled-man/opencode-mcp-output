@@ -4,6 +4,9 @@
 [Measured tables](guarded-tables.md) · [Public records](../evidence/guarded.jsonl) ·
 [Offline checks](../tests/longtext/picks.py) · [Reproduction](#reproduce)
 
+[Study 12](auto.md) tests whether choosing a preview after the source
+returns can avoid the added schema cost on ordinary documents.
+
 ## Decision
 
 **Keep `guardedFirstRead` opt-in.** On eight tasks, it matched inline

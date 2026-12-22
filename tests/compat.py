@@ -302,6 +302,37 @@ class Compatibility(unittest.TestCase):
                         self.assertEqual([v["value"] for v in result["items"][:2]], [2, "终点"])
                         self.assertEqual(result["items"][2], {"error": "JSON Pointer not found"})
 
+    def test_auto_preview(self):
+        _, doc, _ = fixture.sample("volume")
+        for mode in ("direct", "code"):
+            for prompt, preview in (("Read page 3", True), ("Read page 3 and 5", False)):
+                with self.subTest(mode=mode, prompt=prompt):
+                    seen = []
+
+                    def follow(body):
+                        replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                        tools = {t["name"]: t for t in body["tools"]}
+                        self.assertEqual("mcp_output_read" in tools, preview and bool(replies))
+                        if not replies:
+                            if mode == "direct":
+                                self.assertNotIn("_mcpOutput", tools["volume_extract"]["parameters"]["properties"])
+                            return
+                        view = driver.parse(replies[-1])
+                        seen.append(view)
+                        if preview and len(seen) == 1:
+                            self.assertEqual(view["metadata"], {"total_pages": 8})
+                            self.assertEqual(view["preview"], [{"path": "/pages/2", "value": doc["pages"][2]}])
+                            return {"ref": view["ref"], "path": ""}
+
+                    cmd = {"volume": [sys.executable, "-I", fixture.__file__, "volume", "{receipt}"]}
+                    program = "return await tools.volume.extract({})" if mode == "code" else None
+                    opts = {key: ["volume.extract"] for key in ("tools", "onDemand", "autoPreview")}
+                    receipts, _ = driver.run(cmd, [("volume", "extract", {})], program, dict(opts, readLimitBytes=64000),
+                                             prompt=prompt, follow=follow, max_bytes=64000)
+                    self.assertEqual(receipts, ["extract"])
+                    self.assertEqual(len(seen), 2 if preview else 1)
+                    self.assertEqual(seen[-1], doc)
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

@@ -37,7 +37,7 @@ async function client(options = {}, history = [], schema = {}) {
     return state
   }
   async function request(who = scope, tools = { mcp_output_read: reader }) {
-    const messages = history.map(m => ({ role: "tool", content: m.content.map(({id,name,state}) =>
+    const messages = history.filter(m => m.type === "assistant" && m.content.length).map(m => ({ role: "tool", content: m.content.map(({id,name,state}) =>
       ({ id, name, type: "tool-result", result: {type: "text", value: state.content[0].text} })) }))
     await hooks.context?.({ ...who, tools, messages })
     return { tools, results: messages.map(m => JSON.parse(m.content[0].result.value)) }
@@ -484,4 +484,120 @@ test("guarded omission takes priority over firstRead and keeps compact inline da
   const other = await client({ guardedFirstRead: ["another.tool"], firstRead: [tool] })
   await other.call({ _mcpOutput: [{path: "/pages/-1/text"}] })
   assert.deepEqual((await other.request()).results, [value])
+})
+
+test("autoPreview has no selector schema, directory or reader on a small result", async () => {
+  const c = await client({autoPreview: [tool]}, [{type: "user", text: "Read page 1"}])
+  assert.deepEqual((await c.request()).tools, {})
+  assert.equal(c.source.input.properties._mcpOutput, undefined)
+  await c.call({file: "doc"})
+  assert.deepEqual(await c.request(), {results: [value], tools: {}})
+})
+
+function documentPages(n = 12) {
+  const pages = Array.from({length: n}, (_, i) => ({page_number: i + 1, text: ("第" + (i + 1) + "页").repeat(260)}))
+  return {pages, total_pages: n, full_text: pages.map(p => p.text).join("\n")}
+}
+
+test("autoPreview delivers one numbered page with the document total and supports full recovery", async () => {
+  const doc = documentPages()
+  for (const text of ["What is printed on page 10?", "读一下第 10 页的内容"]) {
+    const c = await client({autoPreview: [tool], compactFullText: [tool], readLimitBytes: 100000},
+      [{type: "user", text}])
+    c.record(doc)
+    const {results: [view]} = await c.request()
+    assert.deepEqual(view.preview, [{path: "/pages/9", value: doc.pages[9]}])
+    assert.deepEqual(view.metadata, {total_pages: 12})
+    c.history.push({type: "user", text: "What is on page 4?"})
+    assert.deepEqual((await c.request()).results[0], view)
+    assert.deepEqual(await c.read({ref: view.ref, path: ""}), doc)
+  }
+})
+
+test("autoPreview stays inline when a target, page numbering or source association is uncertain", async () => {
+  const doc = documentPages()
+  const shuffled = [...doc.pages].reverse()
+  const user = text => ({type:"user", text})
+  for (const [history, input] of [
+    [[], doc], [[user("Summarize everything")], doc], [[user("page 1 and 4")], doc],
+    [[user("page 2–5")], doc], [[user("第2页和第4页")], doc],
+    [[user("page 13")], doc], [[user("page 1")], {...doc, pages: shuffled}],
+    [[user("page 2")], {...doc, total_pages: 13}], [[user("page 1")], {...doc, truncated: true}],
+    [[user("page 1")], {...doc, warning: "partial"}],
+    [[user("page 1"), {type:"assistant", agent:"other", content:[]}], doc],
+  ]) {
+    const c = await client({autoPreview: [tool]}, history)
+    c.record(input)
+    assert.equal((await c.request()).results[0].$mcpOutput, undefined)
+  }
+  const c = await client({autoPreview: [tool]}, [user("page 1")])
+  c.record(doc)
+  c.history.at(-1).content.push({...c.history.at(-1).content[0],id:"other"})
+  assert.deepEqual((await c.request()).results, [doc])
+})
+
+test("autoPreview measures the whole preview against retained UTF-8 bytes, including fixed field targets", async () => {
+  const opts = {autoPreview: [tool], previewReads: {[tool]: [{path: "/target"}]}}
+  const c = await client(opts)
+  c.record({target:"a", extra:"b".repeat(16000)}, "small")
+  c.record({target:"字".repeat(2000), extra:"b".repeat(14000)}, "broad")
+  c.record({target:"x".repeat(4950), extra:"b".repeat(15050)}, "overhead")
+  c.record({target:"a", extra:"字".repeat(6000)}, "narrow")
+  const {results} = await c.request()
+  assert.deepEqual(results.map(v => !!v.preview), [false,false,false,true])
+  assert.deepEqual(results[3].preview, [{path:"/target",value:"a"}])
+  const large = documentPages()
+  large.pages[0].text = "x".repeat(32000)
+  const p = await client({autoPreview:[tool]}, [{type:"user",text:"page 1"}])
+  p.record(large)
+  assert.deepEqual((await p.request()).results, [large])
+})
+
+test("autoPreview can use an explicit JSON Pointer outside a paged document without a preset", async () => {
+  const doc = {result: {"a/b": {title: "Report"}}, text: "z".repeat(20000)}
+  const c = await client({autoPreview:[tool]}, [{type:"user", text:"Read JSON Pointer `/result/a~1b/title`."}])
+  c.record(doc)
+  const {results:[view]} = await c.request()
+  assert.deepEqual(view.preview, [{path:"/result/a~1b/title", value:"Report"}])
+  for (const text of ["Read /result/a~1b/title", "JSON Pointer `/missing`", "JSON Pointer `/result` and JSON Pointer `/text`"]) {
+    const other = await client({autoPreview: [tool]}, [{type:"user",text}])
+    other.record(doc)
+    assert.deepEqual((await other.request()).results,[doc])
+  }
+})
+
+test("autoPreview weighs fixed ranges against compact results from the published real PDF server", async () => {
+  const { readFileSync } = await import("node:fs")
+  const input = readFileSync(new URL("../evidence/feedback.jsonl", import.meta.url), "utf8")
+  const records = new Map(input.trim().split("\n").map(line => JSON.parse(line)))
+  for (const [name, narrow, broad] of [["pdf-open", 4, 5], ["pdf-late", 11, 13]]) {
+    const doc = records.get(name + ".eager").source
+    for (const count of [narrow, broad]) {
+      const ranges = [{path: "/pages", start: 0, count}]
+      const c = await client({autoPreview:[tool], compactFullText:[tool], previewReads:{[tool]: ranges}})
+      c.record(doc)
+      const {results:[view]} = await c.request()
+      if (count === narrow) assert.deepEqual(view.preview[0].value, doc.pages.slice(0, count))
+      else assert.equal(view.$mcpOutput, "full_text/v1")
+    }
+  }
+})
+
+test("autoPreview respects the existing selector, forecast, reader visibility and schema gates", async () => {
+  const doc = documentPages()
+  const prompt = () => [{type:"user", text:"page 2"}]
+  const exact = await client({autoPreview:[tool], guardedFirstRead:[tool]}, prompt())
+  assert.equal(exact.source.input.properties._mcpOutput.type, "array")
+  exact.record(doc)
+  assert.deepEqual((await exact.request()).results, [doc])
+  const veto = await client({autoPreview:[tool], autoRead:{[tool]:{expectedFraction:1}}, stableReader:true}, prompt())
+  veto.record(doc)
+  const {results, tools} = await veto.request()
+  assert.deepEqual(results, [doc])
+  assert.equal(tools.mcp_output_read, veto.reader)
+  for (const [opts, schema] of [[{tools:[]},{}], [{onDemand:[]},{}], [{},{output:undefined}]]) {
+    const skipped = await client({autoPreview:[tool], ...opts}, prompt(), schema)
+    skipped.record(doc)
+    assert.deepEqual((await skipped.request()).results, [doc])
+  }
 })

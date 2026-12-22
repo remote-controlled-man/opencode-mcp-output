@@ -9,6 +9,10 @@ BLUE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAI
 
 
 def sample(server):
+    if server == "volume":
+        pages = [{"page_number": n, "text": str(n) * 2600} for n in range(1, 9)]
+        value = {"total_pages": 8, "pages": pages}
+        return "extract", value, [json.dumps(value)]
     if server == "book":
         pages = [{"text": "甲🌏" * 660}, {"text": "乙🌙" * 660}]
         value = {"pages": pages, "full_text": "\n".join(p["text"] for p in pages)}

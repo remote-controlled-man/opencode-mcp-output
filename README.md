@@ -15,7 +15,17 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.9.0** · [Keep the full result when no fields are selected](#keep-the-full-result-when-no-fields-are-selected).
+**New in v0.10.0** · [Choose a preview after the result arrives](#choose-a-preview-after-the-result-arrives).
+In [eight GPT-5.5 tasks on four MCP servers](docs/auto.md), automatic
+previews matched inline delivery's **8/8** score and added **zero
+source input tokens** on every task. Ordinary results stayed inline.
+The two large PDFs used **43.77% fewer tokens** together. Across all
+eight tasks the measured cost fell **7.73%** and total wall time
+rose **14.38%**. On the 48-page PDF a near-complete cache hit made
+inline delivery cheaper. Keep this option off by default. See the
+[paired differences](docs/auto-tables.md#automatic-minus-inline).
+
+**Available since v0.9.0** · [Keep the full result when no fields are selected](#keep-the-full-result-when-no-fields-are-selected).
 In [eight tasks with GPT-5.5](docs/guarded.md), `guardedFirstRead` and
 inline delivery both scored **8/8**. The guarded option used **17.05%
 fewer tokens**, cost **25.12% less** on reported usage and finished
@@ -111,7 +121,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.9.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.10.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -139,7 +149,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.9.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.10.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -367,6 +377,55 @@ See the [exact matching rules](docs/design.md#handling-omitted-and-imperfect-sel
 and the [four-server study](docs/guarded.md) before enabling this
 for a tool. It is off by default.
 
+### Choose a preview after the result arrives
+
+Use `autoPreview` when a tool sometimes returns a long document and
+a question usually names a single page. The plugin looks at the
+retained size, result structure and actual preview size. The source
+gets no new arguments. A reader is offered only when a preview is
+shown, unless you separately enabled `stableReader` or another result
+already needs the reader.
+
+For the PDF Reader server in [Study 12](docs/auto.md), use these
+plugin options. This server needs the explicit schema exception.
+
+```json
+{
+  "tools": ["reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"],
+  "onDemand": ["reader.read_pdf_as_text"],
+  "compactFullText": ["reader.read_pdf_as_text"],
+  "deduplicate": ["reader.read_pdf_as_text"],
+  "autoPreview": ["reader.read_pdf_as_text"]
+}
+```
+
+Ask “What is the dispatch number on page 47?” or “第 47 页的发货编号是多少？”
+For a qualifying PDF the next request contains the page record,
+total pages and a reference. Use `mcp_output_read` with that `ref` and
+`path: ""` to recover the full JSON while retained. Check the
+[host limits](#choose-by-size) before testing large documents.
+
+- The retained JSON block must be at least 16 KiB and the **entire**
+  directory with preview and metadata must fit within 25% of its
+  UTF-8 size. These are conservative heuristics.
+- Page matching requires a single numeric page reference in the
+  immediately preceding user message, complete ordered
+  `pages` with `page_number` and `text`, and a matching `total_pages`.
+  Additional numbers, a warning or multiple tool calls in that
+  assistant message keep the ordinary inline result.
+- For other structures, explicitly name a field, for example
+  “Read JSON Pointer `/summary/title`.” Fixed
+  [`previewReads`](#reduce-follow-up-requests) take precedence over
+  text matching. A missing target keeps the data inline.
+- Use this mode on its own. A configured `firstRead` or
+  `guardedFirstRead` wins for that tool. An `autoRead` forecast
+  can veto an otherwise eligible automatic preview.
+
+A page reference can be incidental. For questions about a whole
+document, leave this option off or request the original. See
+[matching rules and limits](docs/design.md#automatic-previews).
+
 ### Choose by size
 
 Use `autoRead` when a tool returns documents of very different sizes.
@@ -580,7 +639,9 @@ cache and latency signals across four servers. The [first-call study](docs/first
 compares the same field selections at two different points. The
 [GPT-5.5 follow-up](docs/picks.md) measures autonomous choices, cache
 hits, read failures and final answers. The [guarded comparison](docs/guarded.md)
-tests the fallback, metadata and field corrections. Earlier studies measure the immediate
+tests the fallback, metadata and field corrections. The
+[automatic preview study](docs/auto.md) measures the cost of keeping
+the selector out of the initial request. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

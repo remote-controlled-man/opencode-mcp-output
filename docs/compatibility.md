@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 40 trials using six stdio tools.
+Responses endpoint. Each supported version gets 44 trials using seven stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 40/40 |
-| 2.5.1 | Pass | Pass | 40/40 |
-| 2.6.0 | Pass | Pass | 40/40 |
-| 2.6.6 | Pass | Pass | 40/40 |
+| 2.5.0 | Pass | Pass | 44/44 |
+| 2.5.1 | Pass | Pass | 44/44 |
+| 2.6.0 | Pass | Pass | 44/44 |
+| 2.6.6 | Pass | Pass | 44/44 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -56,6 +56,10 @@ The compatibility cases are separate from the
   selection returns the resolved index and scan metadata. A mixed
   batch preserves both valid values and reports the missing field.
   Both paths check caption, PNG and a single source call.
+- Four trials check [automatic previews](auto.md) on both routes. A
+  single numbered page is shown with a total and a working full read.
+  A request mentioning multiple page numbers stays inline. The initial
+  catalog omits the reader and the source runs once in either case.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -86,7 +90,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Fourteen test methods cover the 40
+an unpacked plugin to test that copy. Fifteen test methods cover the 44
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

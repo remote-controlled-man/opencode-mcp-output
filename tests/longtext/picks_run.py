@@ -1,7 +1,9 @@
 """Measure model-selected first-call paths in OpenCode. Local simulation unless --send is used."""
 
 import argparse
+import http.client
 import os
+import ssl
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -14,13 +16,28 @@ from .feedback_run import normalize, prepare
 from .first import PLANS, call_args, schedule
 from .first_run import execute, invocation as fixed
 from .measure import check
-from .picks import GUARDED, check_args
+from .picks import AUTO, GUARDED, check_args
 from .usage import credential, metering, request
+
+
+class RetryingMeter(Meter):
+    """One more metered attempt on a broken connection. Never release the first hold."""
+
+    def __call__(self, body):
+        start = time.monotonic()
+        try:
+            return super().__call__(body)
+        except (ssl.SSLEOFError, http.client.RemoteDisconnected, ConnectionResetError) as error:
+            print("Connection interrupted", self.calls, type(error).__name__, elapsed(start), flush=True)
+            time.sleep(1)
+            return super().__call__(body)
 
 
 def invocation(name, plan):
     args, settings = fixed(name, "eager" if plan == "eager" else "deferred")
-    if plan != "eager":
+    if plan == "auto":
+        settings["autoPreview"] = [TASKS[name]["tool"]]
+    elif plan != "eager":
         settings["stableReader"] = True
     if plan == "first":
         settings["firstRead"] = [TASKS[name]["tool"]]
@@ -145,7 +162,10 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--send", action="store_true", help="Paid, up to 72 requests and USD 8")
     parser.add_argument("--keychain", action="store_true")
-    parser.add_argument("--guarded", action="store_true", help="Study 11 with inline, first and guarded arms")
+    parser.add_argument("--retry-transport", action="store_true", help="Allow one metered reconnect per step")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--auto", action="store_true", help="Study 12 with inline, guarded and automatic arms")
+    group.add_argument("--guarded", action="store_true", help="Study 11 with inline, first and guarded arms")
     args = parser.parse_args()
     if args.keychain and not args.send:
         parser.error("--keychain requires --send")
@@ -158,9 +178,11 @@ def main():
         meter = simulate
         if args.send:
             print("Waiting for credential", flush=True)
-            meter = Meter(ledger, credential(args.keychain), limit=72, budget=8)
+            meter_type = RetryingMeter if args.retry_transport else Meter
+            meter = meter_type(ledger, credential(args.keychain), limit=72, budget=8)
             print("Starting paid run", flush=True)
-        for name, plan in schedule(GUARDED if args.guarded else PLANS):
+        plans = AUTO if args.auto else GUARDED if args.guarded else PLANS
+        for name, plan in schedule(plans):
             row = trial(name, plan, meter)
             row["live"] = args.send
             print(wire([name + "." + plan, row]), file=fp, flush=True)

@@ -4,6 +4,7 @@ import argparse
 import re
 
 from tests.driver import parse
+from .cache_cost import charge
 from .choice import correct, metrics, rejected
 from .demand import READER
 from .feedback import TASKS, digest, invalid_root_range
@@ -13,6 +14,7 @@ from .measure import check, normalized
 
 
 GUARDED = ("eager", "first", "guarded")
+AUTO = ("eager", "guarded", "auto")
 
 
 def tail_cost(rows):
@@ -156,7 +158,7 @@ def read_failed(step, original, guarded=False):
     return False
 
 
-def audit(plan, row, original, inline):
+def audit(plan, row, original, inline, name=None):
     steps = row["steps"]
     check(row["live"] is True and row["sourceHash"] == digest(original) and len(steps) in (2, 3),
           "Wrong source or trial")
@@ -168,7 +170,17 @@ def audit(plan, row, original, inline):
           and 0 < sum(s["ms"] for s in steps) <= row["ms"] + 2, "Invalid timing or status")
     args = steps[0]["args"]
     check_args(plan, args)
-    delivery = route(row["initial"], args, original, plan == "guarded")
+    guarded = plan in ("guarded", "auto")
+    # The two explicit page numbers are independent expectations for the public tasks.
+    # They are never sent to OpenCode or to the model as paths.
+    page = {"pdf-open": 0, "pdf-late": 46}.get(name) if plan == "auto" else None
+    expected = {"_mcpOutput": [{"path": f"/pages/{page}"}]} if page is not None else args
+    delivery = route(row["initial"], expected, original, guarded)
+    if plan == "auto":
+        check(delivery == ("preview" if page is not None else "inline"), "Unexpected automatic delivery")
+        if page is not None:
+            size = len(inline.encode())
+            check(size >= 16384 and len(row["initial"].encode()) * 4 <= size, "Preview too large")
     if delivery in ("inline", "invalid"):
         check(same_inline(row["initial"], inline), "Changed inline result")
     else:
@@ -183,8 +195,8 @@ def audit(plan, row, original, inline):
         check(ref and ref == q.get("ref") and delivery in ("preview", "directory"), "Wrong reference")
         check(steps[-1]["ms"] - 1 <= row["afterReadMs"] <= row["ms"] - sum(s["ms"] for s in steps[:2]) + 2,
               "Invalid follow-up time")
-        if not read_failed(read, original, plan == "guarded"):
-            value = read_value(original, q, plan == "guarded")
+        if not read_failed(read, original, guarded):
+            value = read_value(original, q, guarded)
             check(normalized(parse(read["result"])) == normalized(value), "Changed read result")
     else:
         check(row["afterReadMs"] == 0, "Unexplained follow-up time")
@@ -200,7 +212,7 @@ def verify(data, plans=PLANS):
         key = name + "." + plan
         original = originals[name + ".eager"]["source"]
         baseline = inline["forward." + name + ".eager"]["capture"]["calls"][1]["output"]
-        routes[key] = audit(plan, data[key], original, baseline)
+        routes[key] = audit(plan, data[key], original, baseline, name)
     check(len({s["model"] for r in data.values() for s in r["steps"]}) == 1, "Different models")
     total = metrics(list(data.values()))
     check(total["calls"] <= 72 and total["usd"] <= 8, "Budget exceeded")
@@ -239,6 +251,8 @@ def detail(key, row, route_name):
     s = metrics([row])
     tail = tail_cost([row])
     path = describe(row["steps"][0]["args"].get("_mcpOutput"))
+    if key.endswith(".auto") and route_name == "preview":
+        path = "local " + describe(parse(row["initial"])["preview"])
     read = describe(row["steps"][1].get("read"))
     result = parse(row["steps"][1].get("result", "null"))
     if isinstance(result, dict) and "error" in result:
@@ -254,15 +268,34 @@ def common(data, plans=PLANS):
     return [n for n in TASKS if all(n + "." + p in data and passed(n, data[n + "." + p]) for p in plans)]
 
 
+def comparison(name, inline, auto):
+    base, new = metrics([inline]), metrics([auto])
+    first, second = inline["steps"][0], auto["steps"][0]
+    source = second["input"] - first["input"]
+    other = new["inputs"] - base["inputs"] - source
+    hit = second["cached"] - first["cached"]
+    later = new["cached"] - base["cached"] - hit
+    cold = charge(new["inputs"], new["output"], 0) - charge(base["inputs"], base["output"], 0)
+    return (f"| {name} | {source:+,} | {other:+,} | {new['output']-base['output']:+,} | "
+            f"{hit:+,} | {later:+,} | {cold:+.7f} | {new['usd']-base['usd']:+.7f} | "
+            f"{(new['wall']-base['wall'])/1000:+.3f} |")
+
+
 def render(data, plans=PLANS):
     routes = verify(data, plans)
-    study = "guarded" if plans == GUARDED else "picks"
-    title = "Guarded first reads" if plans == GUARDED else "Autonomous first-call choices"
+    study, title = {
+        PLANS: ("picks", "Autonomous first-call choices"),
+        GUARDED: ("guarded", "Guarded first reads"),
+        AUTO: ("auto", "Automatic previews"),
+    }[plans]
     print(f"# {title} · measured results\n")
     print(f"[Protocol]({study}.md) · [Sanitized records](../evidence/{study}.jsonl)\n")
     print("Hit rate is cached input divided by all input. USD uses reported token counts and standard "
           "prices. Seconds are sums except the median. Overall figures include failures. The exploratory "
           "shared subset includes only tasks solved by all three arms.\n")
+    if plans == AUTO:
+        print("Local paths come from the plugin after the source returns. Calls count recorded responses. "
+              "The [accounting notes](auto.md#accounting) cover interruptions and retry costs.\n")
     if plans == GUARDED:
         print("Calls count recorded responses. Transport attempts without usage are excluded from token "
               "and cost totals. See the [interruption log](guarded.md#interrupted-requests) for the published run.\n")
@@ -276,6 +309,14 @@ def render(data, plans=PLANS):
         for plan in plans:
             keys = [n + "." + plan for n in names]
             print(f"| {label} | {plan} " + summary({k: data[k] for k in keys}))
+    if plans == AUTO:
+        print("\n## Automatic minus inline\n")
+        print("Source is the first request. Later includes all following requests. Cold USD removes "
+              "the cache discount. USD includes reported cached input. Negative costs indicate savings.\n")
+        print("| Task | Source input | Later input | Output | Source cached | Later cached | Cold USD | USD | Wall s |")
+        print("| --- |" + " ---: |"*8)
+        for name in TASKS:
+            print(comparison(name, data[name + ".eager"], data[name + ".auto"]))
     print("\n## Selections and follow-ups\n")
     print("Ranges are zero-based with an exclusive end. Tail columns are included in totals. They count the "
           "last request after a read, including the answer. Tail time starts when the read decision is ready.\n")
@@ -296,6 +337,9 @@ def render(data, plans=PLANS):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("records", nargs="?")
-    parser.add_argument("--guarded", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--guarded", action="store_true")
+    group.add_argument("--auto", action="store_true")
     args = parser.parse_args()
-    render(read_records("guarded" if args.guarded else "picks", path=args.records), GUARDED if args.guarded else PLANS)
+    study, plans = ("auto", AUTO) if args.auto else ("guarded", GUARDED) if args.guarded else ("picks", PLANS)
+    render(read_records(study, path=args.records), plans)
