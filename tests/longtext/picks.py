@@ -158,7 +158,7 @@ def read_failed(step, original, guarded=False):
     return False
 
 
-def audit(plan, row, original, inline, name=None):
+def audit(plan, row, original, inline, name=None, *, page=None):
     steps = row["steps"]
     check(row["live"] is True and row["sourceHash"] == digest(original) and len(steps) in (2, 3),
           "Wrong source or trial")
@@ -173,7 +173,8 @@ def audit(plan, row, original, inline, name=None):
     guarded = plan in ("guarded", "auto")
     # The two explicit page numbers are independent expectations for the public tasks.
     # They are never sent to OpenCode or to the model as paths.
-    page = {"pdf-open": 0, "pdf-late": 46}.get(name) if plan == "auto" else None
+    if plan == "auto" and page is None:
+        page = {"pdf-open": 0, "pdf-late": 46}.get(name)
     expected = {"_mcpOutput": [{"path": f"/pages/{page}"}]} if page is not None else args
     delivery = route(row["initial"], expected, original, guarded)
     if plan == "auto":

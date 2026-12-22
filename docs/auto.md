@@ -4,6 +4,9 @@
 [Measured tables](auto-tables.md) · [Public records](../evidence/auto.jsonl) ·
 [Reproduction](#reproduce)
 
+[Study 13](stability.md) repeats the comparison with four new
+documents, stable reader definitions and a source-cache policy.
+
 ## Decision
 
 **Keep `autoPreview` opt-in.** The new policy removed the initial

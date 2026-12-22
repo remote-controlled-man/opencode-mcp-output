@@ -178,6 +178,14 @@ function promptTarget(text, data) {
   if (index < data.pages.length) return [{path: "/pages/" + index}]
 }
 
+// OpenCode reports uncached input separately. Use only the turn owning the call.
+function sourceHit(message) {
+  const { input, cache } = message.tokens ?? {}
+  if (![input, cache?.read, cache?.write].every(n => Number.isSafeInteger(n) && n >= 0)) return 0
+  const total = input + cache.read + cache.write
+  return Number.isSafeInteger(total) && total > 0 ? cache.read / total : 0
+}
+
 function useDirectory(policy, text, data, view, limit, message) {
   if (policy === undefined) return true
   if (!policy || typeof policy !== "object" || Array.isArray(policy)) return false
@@ -194,12 +202,7 @@ function useDirectory(policy, text, data, view, limit, message) {
   const { created, streamed } = message.time ?? {}
   if (!Number.isFinite(created) || !Number.isFinite(streamed) || streamed <= created) return saving > overheadBytes
   if (streamed - created > policy.maxStepMs) return false
-  const { input, cache } = message.tokens ?? {}
-  if (![input, cache?.read, cache?.write].every(n => Number.isSafeInteger(n) && n >= 0)) return saving > overheadBytes
-  // Host input excludes cached reads and writes. Keep a fifth for non-reusable work.
-  const total = input + cache.read + cache.write
-  const hit = total > 0 ? cache.read / total : 0
-  return saving > overheadBytes * (1 - 0.8 * hit)
+  return saving > overheadBytes * (1 - 0.8 * sourceHit(message))
 }
 
 export async function setup(ctx) {
@@ -207,7 +210,6 @@ export async function setup(ctx) {
   const bytes = ctx.options?.readLimitBytes
   const limit = Number.isSafeInteger(bytes) && bytes >= 16000 && bytes <= 1048576 ? bytes : 16000
   const batch = ctx.options?.batchRead === true
-  const stable = ctx.options?.stableReader === true
   const input = batch ? batchInput : singleInput
   const description = batch
     ? singleDescription + " Batch by passing an array of selections as path. Returns values in order."
@@ -221,7 +223,9 @@ export async function setup(ctx) {
   const configured = names => Array.isArray(names) ? names.filter(t => selected.has(t)) : []
   const guarded = new Set(configured(ctx.options.guardedFirstRead))
   const first = new Set([...configured(ctx.options.firstRead), ...guarded])
-  const automatic = new Set(configured(ctx.options.autoPreview).filter(t => !first.has(t)))
+  const aware = new Set(configured(ctx.options.cacheAwarePreview).filter(t => !first.has(t)))
+  const automatic = new Set([...configured(ctx.options.autoPreview), ...aware].filter(t => !first.has(t)))
+  const stable = ctx.options.stableReader === true || aware.size > 0
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -270,7 +274,13 @@ export async function setup(ctx) {
           const targets = picks ?? ctx.options.previewReads?.[mark.tool] ?? (auto ? promptTarget(prompt, data) : undefined)
           if (auto && !targets) continue
           const view = directory(mark.ref, data, targets, protect || auto)
-          if (auto && Buffer.byteLength(view) * 4 > retainedBytes) continue
+          if (auto) {
+            const bytes = Buffer.byteLength(view)
+            if (bytes * 4 > retainedBytes) continue
+            // At zero hits the size/share gates already save 12 KiB. Discount that
+            // saving using the observed read fraction as a proxy for future reuse.
+            if (aware.has(mark.tool) && (retainedBytes - bytes) * (1 - 0.9 * sourceHit(message)) < 12 * 1024) continue
+          }
           if (text.length - view.length < 512) continue
           if (picks === undefined && !useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
           rows.set(part.id, { ...mark, text, data, view })

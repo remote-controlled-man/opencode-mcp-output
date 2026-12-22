@@ -14,6 +14,7 @@ return-shape change would affect existing programs and retained metadata.
 | R3. Avoid guessing across calls and leave projections intact. | Exercise reversed order, repeated values, duplicate images, missing rows and partial returns in [compatibility tests](../tests/compat.py). |
 | R4. When enabled, omit only exact long standalone copies within a single result. | Test the length boundary, whitespace, annotations, unrelated calls, and [observed output changes](token-cost.md). |
 | R5. Expose selected fields without losing the original in an intact session. | [Reader tests](../tests/reader.test.mjs) cover scope, paging and invalid requests. Both CLI routes retrieve the original after previews and a batch. |
+| R6. Keep the reader definition stable with cache-aware previews. | [Direct and Code Mode](../tests/compat.py) vary the source hit fraction, compare the catalog on each request and recover the original after a preview. |
 
 ## Contract
 
@@ -153,7 +154,7 @@ either `value` and an optional `resolvedPath`, or `error`, in input order.
 Malformed batches still fail. Successful batches retain the ordinary
 array format. Both forms use the same byte limit and chunk protocol.
 These corrections and partial batches apply to both `guardedFirstRead`
-and active `autoPreview` tools. Other tools retain strict pointer
+and active automatic preview tools. Other tools retain strict pointer
 semantics.
 
 ### Automatic previews
@@ -162,8 +163,8 @@ semantics.
 local source input stays unchanged. The reader follows the normal
 visibility rules. A dynamic reader can shorten the initial request,
 but changes the tool catalog when a preview appears. That change can
-reduce prompt cache reuse. A separate `stableReader` opt-in still
-keeps the reader visible.
+reduce prompt cache reuse. Either `stableReader` or an active
+`cacheAwarePreview` keeps the shared reader visible.
 
 1. Intersect exact tool names with `tools` and `onDemand`. Existing
    first-call selectors take precedence. Require an intact matching
@@ -193,6 +194,40 @@ keeps the reader visible.
    session and agent, the retained result and the current configuration
    still have to match. If the original question leaves the active
    context, the inferred preview may no longer be available.
+
+### Cache-aware previews
+
+`cacheAwarePreview` opts named tools into the automatic rules above.
+If both automatic lists name the same tool, the cache-aware rule
+wins. Explicit first-call selectors retain priority. At least one
+cache-aware name remaining in the intersection with `tools` and
+`onDemand` implies `stableReader` for the plugin, even on requests
+for other tools. The reader definition is shared. The plugin cannot
+force the host to supply it or keep unrelated tool definitions fixed.
+The result reference and full-read checks remain scoped to the same
+session, agent and retained source.
+
+For an eligible automatic preview, let `D` be the retained UTF-8 size
+minus the complete preview size. Use the assistant message containing
+that source call. OpenCode supplies uncached input, cache reads and
+cache writes as disjoint counts. The observed read fraction `h` is
+cache reads divided by their sum. Invalid, missing or zero totals
+use zero. Later reads cannot change this signal.
+
+Require `D × (1 − 0.9 × h) ≥ 12,288`. At zero hits, the existing
+16 KiB floor and 25% maximum preview share guarantee that saving.
+A 32 KiB saving qualifies at 50% hits and fails at 90%. A very large
+saving can qualify even with a hot prefix. The factor of 0.9 is the
+input discount on [the model tested](stability.md#accounting).
+The comparison uses bytes as a heuristic. In particular a cache hit
+on the tool definitions need not extend into a newly returned document.
+
+This rule needs no extra requests or stored history. A configured
+`autoRead` remains an independent veto. That older rule estimates
+the cost of a subsequent read and treats hits as reducing the repeat
+overhead. Here the preview already contains a candidate answer and
+the discount reduces its estimated value. See [Study 13](stability.md)
+for the independent controls.
 
 ### Choosing a directory
 

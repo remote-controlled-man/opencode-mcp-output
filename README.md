@@ -15,7 +15,20 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.10.0** · [Choose a preview after the result arrives](#choose-a-preview-after-the-result-arrives).
+**New in v0.11.0** · [Keep the reader stable and use source cache hits](#keep-the-reader-stable-and-use-source-cache-hits).
+In [three GPT-5.5 rounds on four MCP servers](docs/stability.md),
+all four strategies scored **36/36**. Keeping the reader visible
+with `autoPreview` and `stableReader` cost the least in every round.
+Against inline delivery it used **19.59% fewer tokens** and cost
+**36.83% less** on reported usage, with **9.56% longer** total
+time. Adding `cacheAwarePreview` avoided three reads but cost
+**27.70% more** than the stable preview. Both options remain
+opt-in. See the [full results](docs/stability-tables.md).
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
+**Available since v0.10.0** · [Choose a preview after the result arrives](#choose-a-preview-after-the-result-arrives).
 In [eight GPT-5.5 tasks on four MCP servers](docs/auto.md), automatic
 previews matched inline delivery's **8/8** score and added **zero
 source input tokens** on every task. Ordinary results stayed inline.
@@ -111,6 +124,8 @@ text tokens** on both routes, with the complete SVG still in `svg` and
 the native PNG unchanged. Standalone screenshots and PDF calls saved
 zero. These counts compare two plugin configurations using `o200k_base`.
 
+</details>
+
 [Charts](docs/token-cost.md) · [Long text across five servers](docs/nonchart.md) · [Reversible OCR and PDF results](docs/internal.md) · [Compatibility](docs/compatibility.md)
 
 ## Install
@@ -121,7 +136,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.10.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.11.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -149,7 +164,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.10.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.11.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -383,8 +398,8 @@ Use `autoPreview` when a tool sometimes returns a long document and
 a question usually names a single page. The plugin looks at the
 retained size, result structure and actual preview size. The source
 gets no new arguments. A reader is offered only when a preview is
-shown, unless you separately enabled `stableReader` or another result
-already needs the reader.
+shown, unless `stableReader` or an active `cacheAwarePreview` keeps
+it visible or another result already needs it.
 
 For the PDF Reader server in [Study 12](docs/auto.md), use these
 plugin options. This server needs the explicit schema exception.
@@ -425,6 +440,38 @@ total pages and a reference. Use `mcp_output_read` with that `ref` and
 A page reference can be incidental. For questions about a whole
 document, leave this option off or request the original. See
 [matching rules and limits](docs/design.md#automatic-previews).
+
+### Keep the reader stable and use source cache hits
+
+To keep the same reader on the source and answer requests, combine
+`autoPreview` with `"stableReader": true`. This also sends the
+reader definition on ordinary requests. A shared prefix may help
+prompt caching, but cache reuse depends on the provider.
+
+To additionally use the source request's **observed cached input**
+when choosing a preview, use these options for PDF Reader.
+
+```json
+{
+  "tools": ["reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"],
+  "deduplicate": ["reader.read_pdf_as_text"],
+  "compactFullText": ["reader.read_pdf_as_text"],
+  "onDemand": ["reader.read_pdf_as_text"],
+  "cacheAwarePreview": ["reader.read_pdf_as_text"]
+}
+```
+
+This includes the automatic preview checks above. A high source hit
+rate raises the minimum saving required for a preview. Missing
+usage gives the ordinary automatic decision. A large enough saving
+can still qualify at full cache reuse. See the [exact calculation](docs/design.md#cache-aware-previews).
+
+**Scope matters.** Enabling this option on even one eligible tool
+keeps the shared reader visible across the plugin, including on
+unrelated turns. `firstRead` and `guardedFirstRead` take precedence.
+To restore dynamic visibility, use `autoPreview` alone and remove
+both `stableReader` and `cacheAwarePreview`. These options are off by default.
 
 ### Choose by size
 
@@ -641,7 +688,9 @@ compares the same field selections at two different points. The
 hits, read failures and final answers. The [guarded comparison](docs/guarded.md)
 tests the fallback, metadata and field corrections. The
 [automatic preview study](docs/auto.md) measures the cost of keeping
-the selector out of the initial request. Earlier studies measure the immediate
+the selector out of the initial request. The
+[repeated cache study](docs/stability.md) separates reader visibility
+from changes in the selected delivery. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

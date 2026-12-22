@@ -65,6 +65,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_auto
           python3 -m tests.longtext.picks --auto > "$RUNNER_TEMP/auto.md"
           diff -u docs/auto-tables.md "$RUNNER_TEMP/auto.md"
+          python3 -m unittest -v tests.longtext.test_stability
+          python3 -m tests.longtext.stability > "$RUNNER_TEMP/stability.md"
+          diff -u docs/stability-tables.md "$RUNNER_TEMP/stability.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

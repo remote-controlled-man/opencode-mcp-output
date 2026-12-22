@@ -305,14 +305,19 @@ class Compatibility(unittest.TestCase):
     def test_auto_preview(self):
         _, doc, _ = fixture.sample("volume")
         for mode in ("direct", "code"):
-            for prompt, preview in (("Read page 3", True), ("Read page 3 and 5", False)):
-                with self.subTest(mode=mode, prompt=prompt):
-                    seen = []
+            cases = (("Read page 3", True, None), ("Read page 3 and 5", False, None),
+                     ("Read page 3", True, 0), ("Read page 3", False, 9000))
+            for prompt, preview, cached in cases:
+                with self.subTest(mode=mode, prompt=prompt, cached=cached):
+                    seen, catalogs = [], []
 
                     def follow(body):
                         replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
                         tools = {t["name"]: t for t in body["tools"]}
-                        self.assertEqual("mcp_output_read" in tools, preview and bool(replies))
+                        self.assertEqual("mcp_output_read" in tools, cached is not None or preview and bool(replies))
+                        if cached is not None:
+                            catalogs.append(body["tools"])
+                            self.assertEqual(catalogs[0], catalogs[-1])
                         if not replies:
                             if mode == "direct":
                                 self.assertNotIn("_mcpOutput", tools["volume_extract"]["parameters"]["properties"])
@@ -326,7 +331,13 @@ class Compatibility(unittest.TestCase):
 
                     cmd = {"volume": [sys.executable, "-I", fixture.__file__, "volume", "{receipt}"]}
                     program = "return await tools.volume.extract({})" if mode == "code" else None
-                    opts = {key: ["volume.extract"] for key in ("tools", "onDemand", "autoPreview")}
+                    kind = "autoPreview"
+                    if cached is not None:
+                        kind = "cacheAwarePreview"
+                        follow.usage = {"input_tokens": 10000, "input_tokens_details": {"cached_tokens": cached},
+                                        "output_tokens": 1, "output_tokens_details": {"reasoning_tokens": 0},
+                                        "total_tokens": 10001}
+                    opts = {key: ["volume.extract"] for key in ("tools", "onDemand", kind)}
                     receipts, _ = driver.run(cmd, [("volume", "extract", {})], program, dict(opts, readLimitBytes=64000),
                                              prompt=prompt, follow=follow, max_bytes=64000)
                     self.assertEqual(receipts, ["extract"])

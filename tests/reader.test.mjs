@@ -601,3 +601,48 @@ test("autoPreview respects the existing selector, forecast, reader visibility an
     assert.deepEqual((await skipped.request()).results, [doc])
   }
 })
+
+test("cacheAwarePreview holds the reader stable and uses only the source cache signal", async () => {
+  const doc = documentPages()
+  const options = {cacheAwarePreview: [tool], compactFullText:[tool], readLimitBytes:100000}
+  const make = async tokens => {
+    const c = await client(options, [{type:"user", text:"Read page 4"}])
+    assert.equal((await c.request()).tools.mcp_output_read, c.reader)
+    assert.equal(c.source.input.properties._mcpOutput, undefined)
+    c.record(doc)
+    c.history.at(-1).tokens = tokens
+    return c
+  }
+  const hot = await make({input: 0, cache: {read: 2000, write: 0}})
+  const inline = await hot.request()
+  assert.equal(inline.tools.mcp_output_read, hot.reader)
+  assert.equal(inline.results[0].$mcpOutput, "full_text/v1")
+  for (const signal of [undefined, {input:0, cache:{read:1, write:-1}},
+    {input:0, cache:{read:0, write:0}}, {input:0, cache:{read:100, write:1900}}]) {
+    const c = await make(signal)
+    const {results:[view], tools} = await c.request()
+    assert.equal(tools.mcp_output_read, c.reader)
+    assert.deepEqual(view.preview, [{path:"/pages/3",value:doc.pages[3]}])
+    c.history.push({type:"assistant", agent:"build", content:[], tokens:{input:0, cache:{read:9000,write:0}}})
+    assert.deepEqual(await c.read({ref:view.ref,path:""}), doc)
+  }
+})
+
+test("cacheAwarePreview can preview a narrow target even with a hot prefix and never overrides the safety gates", async () => {
+  const options = {cacheAwarePreview:[tool], previewReads:{[tool]:[{path:"/answer"}]}}
+  const doc = {answer:"enough", filler:"z".repeat(150000)}
+  const c = await client(options)
+  c.record(doc, "big")
+  c.record({...doc, warning:"partial"}, "cut")
+  c.record({answer:"short"}, "tiny")
+  for (const m of c.history) m.tokens = {input:0, cache:{read:10000, write:0}}
+  const {results: [view, cut, tiny]} = await c.request()
+  assert.deepEqual(view.preview, [{path:"/answer",value:"enough"}])
+  assert.equal(cut.warning, "partial")
+  assert.equal(cut.filler, doc.filler)
+  assert.deepEqual(tiny, {answer:"short"})
+  for (const override of [{onDemand:[]}, {firstRead:[tool]}, {guardedFirstRead:[tool]}, {tools:[]}]) {
+    const other = await client({...options, ...override})
+    assert.equal((await other.request()).tools.mcp_output_read, undefined)
+  }
+})
