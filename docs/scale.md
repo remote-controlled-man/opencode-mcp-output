@@ -20,8 +20,9 @@ scripted loopback Responses endpoint. **No model inference or provider
 charge occurred in this experiment.** A deterministic parser checks
 the task against the bytes delivered to the endpoint. This isolates
 delivery accuracy and the cost of a specified range. Model answer
-accuracy, actual cache hits, billing and end-to-end model latency
-remain unmeasured on this grid. [Study 5](choice.md) measured autonomous
+accuracy, actual cache hits, estimated charges and end-to-end model latency
+are available for a [30-pair subset in Study 7](live.md), which reports
+usage-based prices and measured model time. [Study 5](choice.md) measured autonomous
 GPT-5.5 decisions on other inputs with a smaller prompt. Its results
 cannot supply the missing observations here.
 

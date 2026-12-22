@@ -47,6 +47,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_scale
           python3 -m tests.longtext.scale > "$RUNNER_TEMP/scale.md"
           diff -u docs/scale-tables.md "$RUNNER_TEMP/scale.md"
+          python3 -m unittest -v tests.longtext.test_live
+          python3 -m tests.longtext.live > "$RUNNER_TEMP/live.md"
+          diff -u docs/live-tables.md "$RUNNER_TEMP/live.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

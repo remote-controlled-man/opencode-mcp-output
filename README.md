@@ -15,6 +15,15 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**What a second round trip costs.** Across [30 paired GPT-5.5
+tasks](docs/live.md), reading one requested range saved **19.91% of
+tokens** and **37.46% in usage-based cost** but took **53.31% longer**
+than sending the full document. The range scored 30/30 and full delivery
+29/30. Both used raised OpenCode output limits. The model received an
+explicit range, and the measured cache hit rate may differ on other
+workloads. The [tables](docs/live-tables.md) separate these paid trials
+from retrospective estimates for the plugin's automatic policy.
+
 **New in v0.6.0.** [Choose inline or on-demand delivery by size](#choose-by-size).
 Across [55 paired page ranges](docs/scale.md) the automatic policy used
 12.00% fewer tokens than inline delivery with an assumed 50% read.
@@ -242,6 +251,9 @@ if the expected slice would require chunks or the savings do not clear
 `overheadBytes` (default 49,152). Use `{}` for a tool to assume 50%.
 Omit that tool from `autoRead` to keep the previous `onDemand` behavior.
 This is a per-tool forecast. It cannot see future questions or cache hits.
+On the [GPT-5.5 grid](docs/live.md#how-the-existing-plugin-policy-would-have-performed),
+reusing the measured sessions selected by this rule saved 31.51% in
+estimated charges and increased total time by 23.78% versus inline.
 
 **Check the host limits first.** On OpenCode 2.6.6 the default 51,200-byte
 tool output limit is too small for this example to select a directory

@@ -15,7 +15,7 @@ from .measure import check
 from .scale import assess, fixture, pack, schedule, verify
 
 
-def trial(size, share, plan, *, defaults=False, code=False):
+def trial(size, share, plan, *, defaults=False, code=False, infer=None):
     doc, selection, _ = fixture(size, share)
     text = wire(doc)
     tool = "docs.extract"
@@ -39,6 +39,11 @@ def trial(size, share, plan, *, defaults=False, code=False):
         frames.append(body)
         if len(frames) == 1:
             return
+        if infer is not None:
+            reply = infer(body)
+            if isinstance(reply, str):
+                answers.append(reply)
+            return reply
         output = body["input"][-1]["output"]
         if len(frames) == 2:
             if defaults and not output.startswith('{"$mcpOutput":'):
@@ -66,6 +71,8 @@ def trial(size, share, plan, *, defaults=False, code=False):
                                  follow=follow, max_bytes=None if defaults else 1048576, prompt=question)
         elapsed = round(1000 * (time.monotonic() - start))
     check(receipts == ["extract"] and len(frames) in (2, 3), "Wrong source or read count")
+    if infer is not None and infer.rejected:
+        return dict(size=size, share=share, plan=plan, ms=elapsed, rejected=True, answer=answers[0])
     captured = summarize(frames)
     calls = captured["calls"]
     if defaults and len(calls) == 2:
