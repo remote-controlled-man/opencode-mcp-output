@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { binding, observeFile, version } from "./file.mjs"
 import { restoreFullText } from "./restore.mjs"
 import { createHook, selectedTool } from "./adapter.mjs"
 
@@ -215,6 +216,24 @@ function promptTarget(text, data) {
   if (index < data.pages.length) return [{path: "/pages/" + index}]
 }
 
+// Expand only the outgoing source view. Never move document text into a user instruction.
+function fillView(row, history, limit) {
+  if (!row.path) return row.view
+  const picks = promptTarget(row.follow, row.data)
+  if (!picks) return
+  try {
+    const {path} = picks[0]
+    const item = pointer(row.data, path, true)
+    if (history.has(row.key) || history.has(row.key + (item.resolvedPath ?? path))) return row.view
+    const view = JSON.parse(row.view)
+    view.preview.push({path,...item})
+    const expanded = JSON.stringify(view)
+    if (Buffer.byteLength(expanded) <= Math.min(limit, Buffer.byteLength(row.text)/4)) return expanded
+  } catch {
+    // An unavailable field requires a fresh request.
+  }
+}
+
 // OpenCode reports uncached input separately. Use only the turn owning the call.
 function sourceHit(message) {
   const { input, cache } = message.tokens ?? {}
@@ -264,11 +283,12 @@ export async function setup(ctx) {
   const reuse = new Set(configured(ctx.options.reuseDocuments).filter(t => !first.has(t) && !aware.has(t)))
   const automatic = new Set([...configured(ctx.options.autoPreview), ...aware, ...reuse].filter(t => !first.has(t)))
   const stable = ctx.options.stableReader === true || aware.size > 0 || reuse.size > 0
+  const file = binding(ctx.options.currentFile,reuse,documentKey)
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
     const text = result.content[index].text
-    if (text.length < 512 || !event.sessionID || !event.agent || !event.id) return
+    if ((text.length < 512 && file?.tool !== tool) || !event.sessionID || !event.agent || !event.id) return
     const ref = reference(event, event.id, tool, text)
     event.result = { ...result, metadata: { ...result.metadata, mcpOutputRead: { tool, index, ref, compact } } }
   }
@@ -277,12 +297,14 @@ export async function setup(ctx) {
   async function records(scope) {
     const rows = new Map()
     const seen = new Set()
-    let previous
+    let previous, latest
     for (const message of await ctx.session.context({sessionID: scope.sessionID})) {
       const prompt = previous?.type === "user" ? previous.text : undefined
       previous = message
-      if (message.type !== "assistant" || message.agent !== scope.agent) continue
+      if (message.type !== "assistant") continue
       for (const part of message.content) {
+        if (file && part.type === "tool" && part.name !== NAME) latest = part.id
+        if (message.agent !== scope.agent) continue
         if (part.type !== "tool" || part.state.status !== "completed") continue
         if (seen.has(part.id)) {
           rows.delete(part.id)
@@ -318,7 +340,7 @@ export async function setup(ctx) {
               data.hasMore || data.has_more || message.content.filter(p => p.type === "tool").length !== 1)) continue
           if (remember) {
             const key = documentKey(mark.tool, data)
-            rows.set(part.id, { ...mark, text, data, view: text, key, path: "" })
+            rows.set(part.id, { ...mark, text, data, view: text, key, path: "", version:source?.mcpOutputVersion })
             if (retainedBytes < 16 * 1024) continue
           }
           const targets = picks ?? ctx.options.previewReads?.[mark.tool] ?? (auto ? promptTarget(prompt, data) : undefined)
@@ -337,6 +359,7 @@ export async function setup(ctx) {
           if (remember) {
             const { preview } = JSON.parse(view)
             if (preview.length === 1 && preview[0].start === undefined) {
+              row.version = rows.get(part.id).version
               row.key = rows.get(part.id).key
               row.path = preview[0].resolvedPath ?? preview[0].path
             }
@@ -347,10 +370,15 @@ export async function setup(ctx) {
         }
       }
     }
+    if (file && previous?.type === "user" && previous.text?.startsWith("Current file: ")) {
+      const row = rows.get(latest)
+      if (row?.tool === file.tool && typeof row.version === "string" && row.version) row.follow = previous.text
+    }
     return rows
   }
   await ctx.tool.transform(editor => {
     if (editor.get(NAME)) return
+    if (file) observeFile(editor,file,ctx.options.allowMissingSchema)
     if (first.size) enableFirstRead(editor, first, ctx.options.allowMissingSchema, guarded)
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
@@ -373,7 +401,7 @@ export async function setup(ctx) {
       return
     }
     const history = new Map()
-    let shown = false
+    let shown = false, current
     for (const message of request.messages) {
       if (message.role !== "tool") continue
       for (const part of message.content) {
@@ -381,6 +409,7 @@ export async function setup(ctx) {
         if (!row || part.type !== "tool-result") continue
         if (part.result.type === "text" && part.result.value === row.text) {
           part.result = { ...part.result, value: delivery(history, part.id, row) }
+          if (row.follow && request.tools[part.name] && part.result.value === row.view) current = {row,block:part.result,key:"value"}
           shown = true
         } else if (part.result.type === "content") {
           const value = part.result.value.slice()
@@ -388,7 +417,21 @@ export async function setup(ctx) {
           if (block?.type !== "text" || block.text !== row.text) continue
           value[row.index] = { ...block, text: delivery(history, part.id, row) }
           part.result = { ...part.result, value }
+          if (row.follow && request.tools[part.name] && value[row.index].text === row.view) current = {row,block:value[row.index],key:"text"}
           shown = true
+        }
+      }
+    }
+    const last = request.messages.at(-1)
+    if (file && last?.role === "user" && Array.isArray(last.content)) {
+      const prompt = last.content.find(p => p.type === "text" && p.text.startsWith("Current file: "))
+      if (prompt) {
+        const view = current && (file.fill ? fillView(current.row, history, limit) : current.row.view)
+        if (view && prompt.text === current.row.follow && await version(file) === current.row.version) {
+          current.block[current.key] = view
+          prompt.text += "\nVerified unchanged. Use the latest file result and read missing fields without reopening."
+        } else {
+          prompt.text += "\nReopen the configured file before answering."
         }
       }
     }

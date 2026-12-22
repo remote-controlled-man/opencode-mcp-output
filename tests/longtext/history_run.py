@@ -32,6 +32,9 @@ class Turn:
         self.answer = None
         self.initial = None
 
+    def same_history(self, prior):
+        return prior == self.past
+
     def __call__(self, body):
         check(self.answer is None and len(self.steps) < 3, "Unexpected additional request")
         data = request(driver.parse(normalize(wire(body), str(Path.cwd()))), self.group)
@@ -44,7 +47,7 @@ class Turn:
         calls = [p for p in data["input"] if "call_id" in p]
         prior = [wire(p["content"]) if not isinstance(p["content"],str) else p["content"]
                  for p in data["input"] if p.get("role") == "assistant"]
-        check(calls[:len(self.past)] == self.past and len(prior) == len(self.answers)
+        check(self.same_history(calls[:len(self.past)]) and len(prior) == len(self.answers)
               and all(a in p or wire(a)[1:-1] in p for a,p in zip(self.answers,prior)), "Lost dialogue history")
         self.calls = calls
         opening = not self.snapshot and not self.steps

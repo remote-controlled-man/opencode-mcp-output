@@ -75,7 +75,7 @@ def execute(name, args, settings, run, *, question=None, launched=None, dialogue
         start = time.monotonic()
         receipts, initial = driver.run({server: relay}, [(server, tool, args)], program, settings,
                                        follow=run, max_bytes=1048576, prompt=question or task["question"], dialogue=dialogue)
-    if dialogue and dialogue[2]:
+    if dialogue and (dialogue[2] or getattr(run,"snapshot",False)):
         check(not receipts, "Snapshot unexpectedly reopened")
         return initial, None, round(1000 * (run.finished - start))
     ((who, reply, schemas),) = receipts
@@ -83,7 +83,10 @@ def execute(name, args, settings, run, *, question=None, launched=None, dialogue
     original = reply.get("structuredContent")
     if original is None:
         original = driver.parse(reply["content"][0]["text"])
-    return initial, digest(driver.parse(normalize(wire(original), str(Path.cwd())))), round(1000 * (run.finished - start))
+    document = driver.parse(normalize(wire(original), str(Path.cwd())))
+    if dialogue:
+        run.document = document
+    return initial, digest(document), round(1000 * (run.finished - start))
 
 
 def trial(name, plan):

@@ -138,6 +138,16 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return
         server = self.server
         server.requests += 1
+        select = getattr(server.follow,"select_source",None)
+        if select and server.steps and server.failure is None and "tools" in body:
+            try:
+                earlier = select(body)
+                if earlier:
+                    server.skipped = True
+                    server.source_id = earlier
+                    server.steps.clear()
+            except Exception as exc:
+                server.failure = exc
         items = [x for x in body.get("input", []) if x.get("call_id") == server.source_id]
         tool, payload, call_id = None, None, server.source_id
         if items:
@@ -178,6 +188,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
     home, turn, snapshot = dialogue or (None, 0, False)
     workspace = nullcontext(home) if dialogue else tempfile.TemporaryDirectory()
     with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, workspace as tmp:
+        server.skipped = snapshot
         server.suffix = "_" + str(turn) if dialogue else ""
         server.source_id = CALL_ID + (str(0 if snapshot else turn) if dialogue else "")
         work = Path(tmp)
@@ -239,7 +250,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             thread.join()
         if server.failure:
             raise server.failure
-        if status or server.steps or not server.observed or receipt.exists() == snapshot:
+        if status or server.steps or not server.observed or receipt.exists() == server.skipped:
             raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
                                  f"receipt={receipt.exists()}, output={bool(server.observed)}")
         call, reply = server.observed
@@ -247,5 +258,5 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
         if call["name"] != target[0] or (call["input"] != expected if program else
                                          parse(call["arguments"]) != parse(expected)):
             raise AssertionError("unexpected tool call")
-        lines = [] if snapshot else receipt.read_text(encoding="utf-8").splitlines()
+        lines = [] if server.skipped else receipt.read_text(encoding="utf-8").splitlines()
         return [parse(line) for line in lines], reply["output"]
