@@ -64,7 +64,7 @@ class Session:
             return result
 
 
-def execute(name, args, settings, run, *, question=None, launched=None):
+def execute(name, args, settings, run, *, question=None, launched=None, dialogue=None):
     task = TASKS[name]
     server, tool = task["tool"].split(".")
     command, _ = source(name)
@@ -74,7 +74,10 @@ def execute(name, args, settings, run, *, question=None, launched=None):
         relay = [sys.executable, "-I", real.__file__, "{receipt}", server, *target]
         start = time.monotonic()
         receipts, initial = driver.run({server: relay}, [(server, tool, args)], program, settings,
-                                       follow=run, max_bytes=1048576, prompt=question or task["question"])
+                                       follow=run, max_bytes=1048576, prompt=question or task["question"], dialogue=dialogue)
+    if dialogue and dialogue[2]:
+        check(not receipts, "Snapshot unexpectedly reopened")
+        return initial, None, round(1000 * (run.finished - start))
     ((who, reply, schemas),) = receipts
     check(who == server and tool in schemas and not reply.get("isError"), "Source failed")
     original = reply.get("structuredContent")

@@ -146,8 +146,9 @@ def measure(jobs, respond):
             yield f"{r}.{name}.{arm}", row
 
 
-def remaining(output, ledger, resume):
-    jobs = list(schedule())
+def remaining(output, ledger, resume, *, jobs=None, count=lambda row: len(row["steps"])):
+    if jobs is None:
+        jobs = list(schedule())
     check(output != ledger, "Use distinct paths")
     if not resume:
         check(not output.exists() and not ledger.exists(), "Use new paths")
@@ -162,7 +163,7 @@ def remaining(output, ledger, resume):
     for line, job in zip(rows, jobs):
         key, row = driver.parse(line)
         check(key == ".".join(map(str, job)) and row["live"] is True and
-              last + len(row["steps"]) <= row["attempt"] and completed.get(row["attempt"]) == row["committed"],
+              last + count(row) <= row["attempt"] and completed.get(row["attempt"]) == row["committed"],
               "Unexpected trial or ledger")
         last = row["attempt"]
     return jobs[len(rows):]

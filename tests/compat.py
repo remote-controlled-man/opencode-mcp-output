@@ -3,6 +3,7 @@
 import json
 import sys
 import time
+from tempfile import TemporaryDirectory
 import unittest
 
 from . import driver, fixture
@@ -343,6 +344,40 @@ class Compatibility(unittest.TestCase):
                     self.assertEqual(receipts, ["extract"])
                     self.assertEqual(len(seen), 2 if preview else 1)
                     self.assertEqual(seen[-1], doc)
+
+    def test_document_reuse(self):
+        _, doc, _ = fixture.sample("volume")
+        cmd = {"volume":[sys.executable, "-I", fixture.__file__, "volume", "{receipt}"]}
+        opts = {key:["volume.extract"] for key in ("tools", "onDemand", "reuseDocuments")}
+        for mode in ("direct", "code"):
+            program = "return await tools.volume.extract({})" if mode == "code" else None
+            with TemporaryDirectory() as home, self.subTest(mode=mode):
+                for turn, prompt in enumerate(["Read page 3", "Now inspect page 5", "Consider page 5 again"]):
+                    observed, reads = [], []
+
+                    def follow(body):
+                        replies = [p for p in body["input"] if p["type"].endswith("_call_output")]
+                        if replies and replies[-1]["call_id"].endswith("_" + str(turn)):
+                            reads.append(driver.parse(replies[-1]["output"]))
+                        self.assertIn("mcp_output_read", [t["name"] for t in body["tools"]])
+                        if not replies or replies[-1]["call_id"] != driver.CALL_ID + str(turn):
+                            return
+                        view = driver.parse(replies[-1]["output"])
+                        observed.append(view)
+                        if turn == 0:
+                            return {"ref":view["ref"], "path":"/pages/4"}
+                        self.assertEqual(view["sameAsCall"], replies[1]["call_id"])
+                        if turn == 2:
+                            return {"ref":view["ref"], "path":""}
+
+                    receipts, _ = driver.run(cmd, [("volume","extract",{})], program,
+                                             dict(opts,readLimitBytes=64000), follow=follow, max_bytes=64000,
+                                             prompt=prompt, dialogue=(home, turn, False))
+                    self.assertEqual(receipts, ["extract"])
+                    self.assertEqual(len(observed), 1)
+                    self.assertEqual(reads, [[doc["pages"][4]], [], [doc]][turn])
+                    if turn == 0:
+                        self.assertEqual(observed[0]["preview"][0]["value"], doc["pages"][2])
 
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")

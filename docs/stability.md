@@ -4,6 +4,9 @@
 [Measured tables](stability-tables.md) · [Session records](../evidence/stability.jsonl) ·
 [Reproduction](#reproduce)
 
+[Study 14](history.md) follows the stable reader through three
+questions in the same session, including repeated and changed documents.
+
 ## Decision
 
 **Keep both options off by default.** For repeated, page-specific

@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 48 trials using seven stdio tools.
+Responses endpoint. Each supported version gets 54 trials using seven stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 48/48 |
-| 2.5.1 | Pass | Pass | 48/48 |
-| 2.6.0 | Pass | Pass | 48/48 |
-| 2.6.6 | Pass | Pass | 48/48 |
+| 2.5.0 | Pass | Pass | 54/54 |
+| 2.5.1 | Pass | Pass | 54/54 |
+| 2.6.0 | Pass | Pass | 54/54 |
+| 2.6.6 | Pass | Pass | 54/54 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -64,6 +64,11 @@ The compatibility cases are separate from the
   result is previewed with zero cached input and kept inline at 90%.
   Both routes compare the complete tool list on every request and
   recover the document from the preview using the original reference.
+- Six launches cover two three-question dialogues using
+  [document reuse](history.md), one per route. After a page preview
+  and a read of another page, both the next source and its repetition
+  must reference the visible read. The latest reference retrieves
+  the entire document. Each launch must produce a fresh source receipt.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -94,7 +99,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Fifteen test methods cover the 48
+an unpacked plugin to test that copy. Sixteen test methods cover the 54
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

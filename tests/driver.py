@@ -1,5 +1,6 @@
 """Drive OpenCode via a scripted Responses endpoint. Adapted from MCP Output Probe v0.2.0."""
 
+from contextlib import nullcontext
 import gzip
 import http.server
 import json
@@ -137,8 +138,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return
         server = self.server
         server.requests += 1
-        items = [x for x in body.get("input", []) if x.get("call_id") == CALL_ID]
-        tool, payload, call_id = None, None, CALL_ID
+        items = [x for x in body.get("input", []) if x.get("call_id") == server.source_id]
+        tool, payload, call_id = None, None, server.source_id
         if items:
             server.observed = items
         elif server.prompt in json.dumps(body.get("input")) and server.steps:
@@ -155,27 +156,32 @@ class Provider(http.server.BaseHTTPRequestHandler):
                     if not items:
                         raise AssertionError("Missing source result")
                     payload = args
-                elif args is not None and not items and tool and call_id == CALL_ID:
+                elif args is not None and not items and tool and call_id == server.source_id:
                     payload = server.extended = with_selection(tool, payload, args)
                 elif args is not None:
                     if not items or not any(t.get("name") == "mcp_output_read" for t in body["tools"]):
                         raise AssertionError("Reader unavailable")
                     tool, payload = "mcp_output_read", json.dumps(args, separators=(",", ":"))
-                    call_id = f"read_{server.requests}"
+                    call_id = f"read_{server.requests}" + server.suffix
             except Exception as exc:
                 server.failure = exc
                 tool, payload = None, None
         self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id, usage))
 
 
-def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT):
-    """Return MCP receipts and matched tool output. Every trial has a fresh home."""
+def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT,
+        dialogue=None):
+    """Use a fresh home per trial or continue one isolated dialogue (home, turn, snapshot)."""
     binary = shutil.which("opencode")
     if not binary:
         raise RuntimeError("Install @opencode/cli and put opencode on PATH")
-    with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, tempfile.TemporaryDirectory() as tmp:
+    home, turn, snapshot = dialogue or (None, 0, False)
+    workspace = nullcontext(home) if dialogue else tempfile.TemporaryDirectory()
+    with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, workspace as tmp:
+        server.suffix = "_" + str(turn) if dialogue else ""
+        server.source_id = CALL_ID + (str(0 if snapshot else turn) if dialogue else "")
         work = Path(tmp)
-        receipt = work / "receipt"
+        receipt = work / ("receipt" + server.suffix)
         servers = {s: {"type": "local", "command": [str(x).replace("{receipt}", str(receipt)) for x in command]}
                    for s, command in commands.items()}
         if program is None:
@@ -210,12 +216,15 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             server.steps.append((f"{s}_{t}", json.dumps(args), "setup") if program is None else
                                 ("execute", f"return await tools.{s}.{t}({json.dumps(args)})", "setup"))
         s, t, args = calls[0]
-        target = (f"{s}_{t}", json.dumps(args), CALL_ID) if program is None else ("execute", program, CALL_ID)
-        server.steps.append(target)
+        target = (f"{s}_{t}", json.dumps(args), server.source_id) if program is None else ("execute", program, server.source_id)
+        if not snapshot:
+            server.steps.append(target)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
             argv = [binary, "run", "--standalone", "--model", f"openai/{MODEL}", prompt]
+            if turn:
+                argv.insert(2, "--continue")
             with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
                 try:
@@ -230,7 +239,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             thread.join()
         if server.failure:
             raise server.failure
-        if status or server.steps or not server.observed or not receipt.exists():
+        if status or server.steps or not server.observed or receipt.exists() == snapshot:
             raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
                                  f"receipt={receipt.exists()}, output={bool(server.observed)}")
         call, reply = server.observed
@@ -238,4 +247,5 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
         if call["name"] != target[0] or (call["input"] != expected if program else
                                          parse(call["arguments"]) != parse(expected)):
             raise AssertionError("unexpected tool call")
-        return [parse(line) for line in receipt.read_text(encoding="utf-8").splitlines()], reply["output"]
+        lines = [] if snapshot else receipt.read_text(encoding="utf-8").splitlines()
+        return [parse(line) for line in lines], reply["output"]

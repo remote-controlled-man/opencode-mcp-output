@@ -88,10 +88,10 @@ class Guarded(unittest.TestCase):
         import io
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from tests.driver import Provider
+        from tests.driver import CALL_ID, Provider
 
         fault = ConnectionResetError("interrupted")
-        server = SimpleNamespace(requests=0, prompt="probe", steps=[], failure=None,
+        server = SimpleNamespace(requests=0, prompt="probe", steps=[], failure=None, source_id=CALL_ID, suffix="",
                                  follow=Mock(side_effect=[fault, ValueError("second call")]))
         data = b'{"input":[{"content":"probe"}],"tools":[]}'
         for _ in range(2):

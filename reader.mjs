@@ -63,6 +63,43 @@ function reference({ sessionID, agent }, id, tool, text) {
   return createHash("sha256").update(JSON.stringify([sessionID, agent, id, tool, text])).digest("base64url").slice(0, 16)
 }
 
+// Compare the restored document, including metadata. Object key order can vary
+// across OCR runs. Array order and the tool identity are significant.
+function documentKey(tool, data) {
+  const json = JSON.stringify([tool, data], (_, x) => x && typeof x === "object" && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x)
+  return createHash("sha256").update(json).digest("hex")
+}
+
+function delivery(history, id, row) {
+  if (row.read) {
+    const {ref, path} = row.read
+    const source = history.get(ref)
+    if (source) {
+      try {
+        const item = pointer(source.data, path, true)
+        const key = source.key + (item.resolvedPath ?? path)
+        if (!history.has(key) && JSON.stringify(item.value) === row.text) history.set(key, id)
+      } catch {
+        // A failed or stale read cannot establish coverage.
+      }
+    }
+    return row.text
+  }
+  if (!row.key) return row.view
+  history.set(row.ref, row)
+  const key = row.key + row.path
+  const earlier = history.get(row.key) ?? history.get(key)
+  if (!earlier) {
+    history.set(key, id)
+    return row.view
+  }
+  const fields = row.path ? { ...JSON.parse(row.view), preview: undefined, paths: [row.path] }
+    : { $mcpOutput: NAME, ref: row.ref }
+  const notice = JSON.stringify({ ...fields, sameAsCall: earlier })
+  return row.view.length - notice.length >= 256 ? notice : row.view
+}
+
 class SelectionError extends Error {}
 
 function spelling(key) {
@@ -224,8 +261,9 @@ export async function setup(ctx) {
   const guarded = new Set(configured(ctx.options.guardedFirstRead))
   const first = new Set([...configured(ctx.options.firstRead), ...guarded])
   const aware = new Set(configured(ctx.options.cacheAwarePreview).filter(t => !first.has(t)))
-  const automatic = new Set([...configured(ctx.options.autoPreview), ...aware].filter(t => !first.has(t)))
-  const stable = ctx.options.stableReader === true || aware.size > 0
+  const reuse = new Set(configured(ctx.options.reuseDocuments).filter(t => !first.has(t) && !aware.has(t)))
+  const automatic = new Set([...configured(ctx.options.autoPreview), ...aware, ...reuse].filter(t => !first.has(t)))
+  const stable = ctx.options.stableReader === true || aware.size > 0 || reuse.size > 0
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -251,14 +289,21 @@ export async function setup(ctx) {
           continue
         }
         seen.add(part.id)
-        const { metadata, content } = part.state
+        const { metadata, content, input } = part.state
+        if (reuse.size && part.name === NAME && !metadata?.truncated && typeof input?.ref === "string" &&
+            typeof input.path === "string" && Object.keys(input).length === 2 &&
+            content?.length === 1 && content[0].type === "text") {
+          rows.set(part.id, {read: input, index: 0, text: content[0].text})
+          continue
+        }
         const mark = metadata?.mcpOutputRead
         if (!mark || metadata.truncated || !selected.has(mark.tool) || !Array.isArray(content)) continue
         const text = content[mark.index]?.text
         if (!text || reference(scope, part.id, mark.tool, text) !== mark.ref) continue
         const auto = automatic.has(mark.tool)
         const retainedBytes = auto ? Buffer.byteLength(text) : 0
-        if (auto && retainedBytes < 16 * 1024) continue
+        const remember = reuse.has(mark.tool)
+        if (auto && !remember && retainedBytes < 16 * 1024) continue
         try {
           const saved = JSON.parse(text)
           const data = mark.compact ? restoreFullText(saved) : saved
@@ -271,6 +316,11 @@ export async function setup(ctx) {
           if (protect && !picks) continue
           if (auto && (data.warning || data.truncated || data.is_truncated || data.isTruncated ||
               data.hasMore || data.has_more || message.content.filter(p => p.type === "tool").length !== 1)) continue
+          if (remember) {
+            const key = documentKey(mark.tool, data)
+            rows.set(part.id, { ...mark, text, data, view: text, key, path: "" })
+            if (retainedBytes < 16 * 1024) continue
+          }
           const targets = picks ?? ctx.options.previewReads?.[mark.tool] ?? (auto ? promptTarget(prompt, data) : undefined)
           if (auto && !targets) continue
           const view = directory(mark.ref, data, targets, protect || auto)
@@ -283,7 +333,15 @@ export async function setup(ctx) {
           }
           if (text.length - view.length < 512) continue
           if (picks === undefined && !useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
-          rows.set(part.id, { ...mark, text, data, view })
+          const row = { ...mark, text, data, view }
+          if (remember) {
+            const { preview } = JSON.parse(view)
+            if (preview.length === 1 && preview[0].start === undefined) {
+              row.key = rows.get(part.id).key
+              row.path = preview[0].resolvedPath ?? preview[0].path
+            }
+          }
+          rows.set(part.id, row)
         } catch {
           // Unknown or damaged records must not prevent a normal request.
         }
@@ -297,7 +355,7 @@ export async function setup(ctx) {
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
         for (const row of (await records(scope)).values()) {
-          if (row.ref !== args.ref) continue
+          if (row.read || row.ref !== args.ref) continue
           const result = read(row.data, args, batch, guarded.has(row.tool) || automatic.has(row.tool))
           return { content: encode(result, args.chunk, limit) }
         }
@@ -314,6 +372,7 @@ export async function setup(ctx) {
       delete request.tools[NAME]
       return
     }
+    const history = new Map()
     let shown = false
     for (const message of request.messages) {
       if (message.role !== "tool") continue
@@ -321,13 +380,13 @@ export async function setup(ctx) {
         const row = rows.get(part.id)
         if (!row || part.type !== "tool-result") continue
         if (part.result.type === "text" && part.result.value === row.text) {
-          part.result = { ...part.result, value: row.view }
+          part.result = { ...part.result, value: delivery(history, part.id, row) }
           shown = true
         } else if (part.result.type === "content") {
           const value = part.result.value.slice()
           const block = value[row.index]
           if (block?.type !== "text" || block.text !== row.text) continue
-          value[row.index] = { ...block, text: row.view }
+          value[row.index] = { ...block, text: delivery(history, part.id, row) }
           part.result = { ...part.result, value }
           shown = true
         }

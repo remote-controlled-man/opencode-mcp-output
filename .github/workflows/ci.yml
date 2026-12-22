@@ -68,6 +68,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_stability
           python3 -m tests.longtext.stability > "$RUNNER_TEMP/stability.md"
           diff -u docs/stability-tables.md "$RUNNER_TEMP/stability.md"
+          python3 -m unittest -v tests.longtext.test_history
+          python3 -m tests.longtext.history > "$RUNNER_TEMP/history.md"
+          diff -u docs/history-tables.md "$RUNNER_TEMP/history.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

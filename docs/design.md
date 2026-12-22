@@ -15,6 +15,7 @@ return-shape change would affect existing programs and retained metadata.
 | R4. When enabled, omit only exact long standalone copies within a single result. | Test the length boundary, whitespace, annotations, unrelated calls, and [observed output changes](token-cost.md). |
 | R5. Expose selected fields without losing the original in an intact session. | [Reader tests](../tests/reader.test.mjs) cover scope, paging and invalid requests. Both CLI routes retrieve the original after previews and a batch. |
 | R6. Keep the reader definition stable with cache-aware previews. | [Direct and Code Mode](../tests/compat.py) vary the source hit fraction, compare the catalog on each request and recover the original after a preview. |
+| R7. Reuse only visible content of a matching document. | [Reader tests](../tests/reader.test.mjs) invalidate changed or missing copies. [Same-path controls](../tests/longtext/history_change.py) change each fixture in place. |
 
 ## Contract
 
@@ -163,8 +164,8 @@ semantics.
 local source input stays unchanged. The reader follows the normal
 visibility rules. A dynamic reader can shorten the initial request,
 but changes the tool catalog when a preview appears. That change can
-reduce prompt cache reuse. Either `stableReader` or an active
-`cacheAwarePreview` keeps the shared reader visible.
+reduce prompt cache reuse. The shared reader stays visible with
+`stableReader`, active `cacheAwarePreview` or active `reuseDocuments`.
 
 1. Intersect exact tool names with `tools` and `onDemand`. Existing
    first-call selectors take precedence. Require an intact matching
@@ -228,6 +229,51 @@ the cost of a subsequent read and treats hits as reducing the repeat
 overhead. Here the preview already contains a candidate answer and
 the discount reduces its estimated value. See [Study 13](stability.md)
 for the independent controls.
+
+### Document reuse
+
+`reuseDocuments` uses the same exact-name intersection and source
+association checks. First-call selectors and cache-aware previews win
+on overlapping names. An active reuse rule implies the shared stable
+reader and automatic previews. The plugin never intercepts a source
+invocation to serve old data. This distinction matters for mutable
+files and tools with side effects.
+
+The [context hook](../reader.mjs) builds a fresh index for each
+outgoing request. It checks the retained session, agent, call ID and
+text before considering a candidate. The ordinary 512 UTF-16 code
+unit minimum for marking a result still applies. Multiple tool parts
+in the source message, truncation and the automatic warning flags
+exclude the result. After restoring compact text the plugin computes
+SHA-256 over the exact tool name and complete parsed JSON with object
+keys sorted recursively. Array order, strings and metadata matter.
+The fingerprint stays local. It identifies equal results within this
+request, without asserting that two files have the same identity.
+
+1. Make the ordinary inline or automatic preview decision. The 16 KiB
+   floor and one-quarter limit apply to selecting a preview. A smaller
+   intact result can still match an earlier whole result.
+2. Walk the outgoing tool results in order. Index only exact text blocks
+   present in the request. Record a whole result or one unsliced preview
+   by its resolved pointer. A previous page never stands in for an unseen
+   page. Multi-selection and sliced previews keep their normal view.
+3. A completed `mcp_output_read` from a visible candidate can establish
+   coverage too. Require only `ref` and a string `path` in its input and
+   a single intact text block equal to the serialized original selection.
+   Batch, range and chunk reads cannot establish coverage.
+4. When a whole result or the required path is covered, use the earlier
+   call ID in `sameAsCall` if that saves at least 256 UTF-16 code units.
+   A repeated preview keeps field types, metadata and `paths` in place
+   of the values. A whole-result notice carries the marker and fresh
+   `ref` alongside the earlier ID. A notice cannot itself serve as a
+   copy of the data. Files and other text blocks remain untouched.
+
+No fingerprint, answer or read log is written to another store.
+Losing the earlier visible block removes that opportunity to reuse it.
+The active session must still retain the current result for a full
+read. Host storage and provider prompt caching remain independent.
+Fingerprinting and restoring large results require local CPU and
+memory on every reconstruction. See [Study 14](history.md).
 
 ### Choosing a directory
 

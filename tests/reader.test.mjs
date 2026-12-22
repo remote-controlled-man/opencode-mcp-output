@@ -36,9 +36,10 @@ async function client(options = {}, history = [], schema = {}) {
     history.push({ type: "assistant", agent: scope.agent, content: [{ id, name: e.tool, type: "tool", state }] })
     return state
   }
-  async function request(who = scope, tools = { mcp_output_read: reader }) {
+  async function request(who = scope, tools = { mcp_output_read: reader }, adjust) {
     const messages = history.filter(m => m.type === "assistant" && m.content.length).map(m => ({ role: "tool", content: m.content.map(({id,name,state}) =>
       ({ id, name, type: "tool-result", result: {type: "text", value: state.content[0].text} })) }))
+    adjust?.(messages)
     await hooks.context?.({ ...who, tools, messages })
     return { tools, results: messages.map(m => JSON.parse(m.content[0].result.value)) }
   }
@@ -644,5 +645,91 @@ test("cacheAwarePreview can preview a narrow target even with a hot prefix and n
   for (const override of [{onDemand:[]}, {firstRead:[tool]}, {guardedFirstRead:[tool]}, {tools:[]}]) {
     const other = await client({...options, ...override})
     assert.equal((await other.request()).tools.mcp_output_read, undefined)
+  }
+})
+
+test("reuseDocuments references the first visible copy, preserves fresh access and invalidates changed content", async () => {
+  const options = {reuseDocuments:[tool]}
+  const doc = {name:"a.txt", details:{a:"x".repeat(800), b:[1,2]}}
+  const c = await client(options)
+  assert.equal((await c.request()).tools.mcp_output_read, c.reader)
+  c.record(doc, "first")
+  c.record({details:{b:[1,2], a:doc.details.a}, name:"a.txt"}, "second")
+  c.record({...doc, details:{...doc.details, b:[2,1]}}, "changed")
+  c.record(doc, "last")
+  const {results:[initial, second, changed, last]} = await c.request()
+  assert.deepEqual(initial, doc)
+  assert.equal(second.sameAsCall, "first")
+  assert.equal(last.sameAsCall, "first")
+  assert.notEqual(second.ref, last.ref)
+  assert.deepEqual(await c.read({ref:second.ref,path:""}), doc)
+  assert.deepEqual(changed.details.b, [2,1])
+  assert.deepEqual((await (await client({}, c.history)).request()).results[1].fields,
+    {details:"object", name:"string"})
+  c.history.shift()
+  assert.deepEqual((await c.request()).results[0], doc)
+  await assert.rejects(c.read({ref:last.ref,path:""}, {...scope,sessionID:"other"}), /Unavailable/)
+})
+
+test("reuseDocuments shares only previously shown pages, keeping metadata and full recovery", async () => {
+  const doc = documentPages()
+  const c = await client({reuseDocuments:[tool], compactFullText:[tool], readLimitBytes:100000})
+  for (const [n,id] of [[2,"a"],[8,"b"],[2,"c"]]) {
+    c.history.push({type:"user", text:"Read page " + n})
+    c.record(doc, id)
+  }
+  const {results:[first, other, again]} = await c.request()
+  assert.deepEqual(first.preview[0].value, doc.pages[1])
+  assert.deepEqual(other.preview[0].value, doc.pages[7])
+  assert.equal(again.sameAsCall, "a")
+  assert.equal(again.preview, undefined)
+  assert.deepEqual(again.paths, ["/pages/1"])
+  assert.deepEqual(again.metadata, {total_pages:12})
+  assert.deepEqual(await c.read({ref:again.ref,path:""}), doc)
+  c.history[1].content[0].state.metadata.truncated = true
+  assert.deepEqual((await c.request()).results[2].preview, first.preview)
+})
+
+test("reuseDocuments recognizes a visible complete read of another page and checks its bytes", async () => {
+  const doc = documentPages()
+  const c = await client({reuseDocuments:[tool], readLimitBytes:100000}, [{type:"user", text:"Read page 2"}])
+  c.record(doc, "first")
+  const {results:[{ref}]} = await c.request()
+  const input = {ref, path:"/pages/7"}
+  const text = JSON.stringify(await c.read(input))
+  const state = {status:"completed", input, content:[{type:"text", text}]}
+  c.history.push({type:"assistant", agent:"build", content:[{type:"tool", id:"read", name:"mcp_output_read", state}]})
+  c.history.push({type:"user", text:"Read page 8"})
+  c.record(doc, "next")
+  assert.equal((await c.request()).results[2].sameAsCall, "read")
+  state.content[0].text = "{}"
+  assert.deepEqual((await c.request()).results[2].preview[0].value, doc.pages[7])
+  state.content[0].text = text
+  state.input = {...input, chunk:0}
+  assert.deepEqual((await c.request()).results[2].preview[0].value, doc.pages[7])
+})
+
+test("reuseDocuments needs an intact copy in the outgoing messages and never shares warnings or truncated rows", async () => {
+  const c = await client({reuseDocuments:[tool]})
+  const doc = {text:"abc".repeat(700)}
+  c.record(doc, "prior")
+  c.record(doc, "latest")
+  for (const adjust of [
+    messages => messages.shift(),
+    messages => { messages[0].content[0].result.value = "{}" },
+  ]) assert.deepEqual((await c.request(scope, undefined, adjust)).results.at(-1), doc)
+  assert.deepEqual((await c.request({...scope, agent:"plan"})).results, [doc,doc])
+  for (const flag of [{truncated:true}, {warning:"partial"}, {hasMore:true}]) {
+    const item = {...doc,...flag}
+    const other = await client({reuseDocuments:[tool]})
+    other.record(item,"x")
+    other.record(item,"y")
+    assert.deepEqual((await other.request()).results,[item,item])
+  }
+  for (const mode of [{firstRead:[tool]}, {guardedFirstRead:[tool]}, {cacheAwarePreview:[tool]}]) {
+    const other = await client({reuseDocuments:[tool], ...mode})
+    other.record(doc,"x")
+    other.record(doc,"y")
+    assert.equal((await other.request()).results[1].sameAsCall, undefined)
   }
 })

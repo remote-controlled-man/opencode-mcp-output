@@ -15,7 +15,19 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.11.0** · [Keep the reader stable and use source cache hits](#keep-the-reader-stable-and-use-source-cache-hits).
+**New in v0.12.0** · [Reuse a document across questions](#reuse-a-document-across-questions).
+In [48 three-question dialogues on four MCP servers](docs/history.md),
+refreshing the source and reusing visible content matched stable previews
+at **36/36**. It used **5.27% fewer tokens**, cost **8.24% less** on
+reported usage and took **2.62% less time** in aggregate. Only four
+of twelve paired dialogues improved on all three. Using only the first
+snapshot was faster but missed two PDF answers.
+Keep reuse opt-in. See [the measured comparisons](docs/history-tables.md).
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
+**Available since v0.11.0** · [Keep the reader stable and use source cache hits](#keep-the-reader-stable-and-use-source-cache-hits).
 In [three GPT-5.5 rounds on four MCP servers](docs/stability.md),
 all four strategies scored **36/36**. Keeping the reader visible
 with `autoPreview` and `stableReader` cost the least in every round.
@@ -24,9 +36,6 @@ Against inline delivery it used **19.59% fewer tokens** and cost
 time. Adding `cacheAwarePreview` avoided three reads but cost
 **27.70% more** than the stable preview. Both options remain
 opt-in. See the [full results](docs/stability-tables.md).
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **Available since v0.10.0** · [Choose a preview after the result arrives](#choose-a-preview-after-the-result-arrives).
 In [eight GPT-5.5 tasks on four MCP servers](docs/auto.md), automatic
@@ -136,7 +145,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.11.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.12.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -164,7 +173,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.11.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.12.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -398,8 +407,8 @@ Use `autoPreview` when a tool sometimes returns a long document and
 a question usually names a single page. The plugin looks at the
 retained size, result structure and actual preview size. The source
 gets no new arguments. A reader is offered only when a preview is
-shown, unless `stableReader` or an active `cacheAwarePreview` keeps
-it visible or another result already needs it.
+shown, unless `stableReader`, `reuseDocuments` or `cacheAwarePreview`
+keeps it visible or another result already needs it.
 
 For the PDF Reader server in [Study 12](docs/auto.md), use these
 plugin options. This server needs the explicit schema exception.
@@ -471,7 +480,54 @@ can still qualify at full cache reuse. See the [exact calculation](docs/design.m
 keeps the shared reader visible across the plugin, including on
 unrelated turns. `firstRead` and `guardedFirstRead` take precedence.
 To restore dynamic visibility, use `autoPreview` alone and remove
-both `stableReader` and `cacheAwarePreview`. These options are off by default.
+any `stableReader`, `cacheAwarePreview` and `reuseDocuments` settings.
+These options are off by default.
+
+### Reuse a document across questions
+
+Try `reuseDocuments` when a workflow reopens the same document.
+The plugin still runs the MCP tool on each invocation. It compares
+the complete JSON with results in the current request and replaces
+a repeated block only if the earlier content is still visible.
+This includes automatic previews and a stable reader.
+
+For PDF Reader, these options enable the feature for one tool.
+
+```json
+{
+  "tools": ["reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"],
+  "deduplicate": ["reader.read_pdf_as_text"],
+  "compactFullText": ["reader.read_pdf_as_text"],
+  "onDemand": ["reader.read_pdf_as_text"],
+  "reuseDocuments": ["reader.read_pdf_as_text"]
+}
+```
+
+Ask about page 7, then page 11, then a different detail on page 7.
+If the tool returns the same eligible document each time, page 11
+gets a new preview. The last result can point to the first page 7
+preview using `sameAsCall`. The new result has its own `ref`.
+Use `mcp_output_read` with that `ref` and `path: ""` for the complete
+JSON. Paths refer to the original, so read `/lines` for OCR even
+when the compact representation shows `data.lines`.
+
+- Match the exact name in all three lists. An active tool keeps the
+  reader visible across the plugin. `firstRead`, `guardedFirstRead`
+  and `cacheAwarePreview` take precedence for the same tool.
+- Changed metadata, reordered arrays and partial documents cannot
+  establish a match to an earlier complete result. A repeated
+  preview must be covered by the earlier visible data. Captions and
+  images stay in place. Nothing is written to a separate cache.
+- To use an unchanged snapshot, explicitly ask the model to work
+  from the existing result and use the reader for missing fields.
+  Reopen the source when freshness matters. The plugin never skips
+  execution or assumes a path is immutable.
+
+See [the matching rules](docs/design.md#document-reuse) and
+[three-question dialogues](docs/history.md). Remove `reuseDocuments`
+and select `autoPreview` with `stableReader` to restore the stable
+preview control. Leaving only `onDemand` enables ordinary directories.
 
 ### Choose by size
 
@@ -690,7 +746,8 @@ tests the fallback, metadata and field corrections. The
 [automatic preview study](docs/auto.md) measures the cost of keeping
 the selector out of the initial request. The
 [repeated cache study](docs/stability.md) separates reader visibility
-from changes in the selected delivery. Earlier studies measure the immediate
+from changes in the selected delivery. The [document reuse study](docs/history.md)
+tests multiple questions in the same session. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.
