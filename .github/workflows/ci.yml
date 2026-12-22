@@ -56,6 +56,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_first
           python3 -m tests.longtext.first > "$RUNNER_TEMP/first.md"
           diff -u docs/first-tables.md "$RUNNER_TEMP/first.md"
+          python3 -m unittest -v tests.longtext.test_picks
+          python3 -m tests.longtext.picks > "$RUNNER_TEMP/picks.md"
+          diff -u docs/picks-tables.md "$RUNNER_TEMP/picks.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

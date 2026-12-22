@@ -64,13 +64,11 @@ class Session:
             return result
 
 
-def trial(name, plan):
+def execute(name, args, settings, run):
     task = TASKS[name]
     server, tool = task["tool"].split(".")
     command, _ = source(name)
-    args, settings = invocation(name, plan)
     program = f"return await tools.{task['tool']}({wire(args)})" if task["mode"] == "code" else None
-    run = Session(name, plan)
     with ready(command) if server != "files" else nullcontext(command) as target:
         relay = [sys.executable, "-I", real.__file__, "{receipt}", server, *target]
         start = time.monotonic()
@@ -81,10 +79,15 @@ def trial(name, plan):
     original = reply.get("structuredContent")
     if original is None:
         original = driver.parse(reply["content"][0]["text"])
+    return initial, digest(driver.parse(normalize(wire(original), str(Path.cwd())))), round(1000 * (run.finished - start))
+
+
+def trial(name, plan):
+    run = Session(name, plan)
+    initial, fingerprint, ms = execute(name, *invocation(name, plan), run)
     capture = summarize(run.frames)
     check(capture["calls"][1]["output"] == normalize(initial, str(Path.cwd())), "Source view changed")
-    return {"capture": capture, "answer": run.answer, "ms": round(1000 * (run.finished - start)),
-            "sourceHash": digest(driver.parse(normalize(wire(original), str(Path.cwd()))))}
+    return {"capture": capture, "answer": run.answer, "ms": ms, "sourceHash": fingerprint}
 
 
 def main():

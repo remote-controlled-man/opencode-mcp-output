@@ -15,14 +15,19 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.8.0.** [Select fields in the source call](#select-fields-in-the-source-call)
-with an optional `_mcpOutput` argument. In [64 local trials](docs/first.md)
-with four real MCP servers, first-call selection saved **14 of 46
-requests** and **29.28% of text tokens** versus one deferred batch.
-It used **18.55% fewer tokens** than inline delivery. Two large PDFs
-accounted for 92% of those savings. A script supplied the paths and
-checked the answers. Model accuracy, billed cost and remote latency
-remain unmeasured for this feature. It defaults to off.
+**Keep first-call selection opt-in.** In [eight tasks with GPT-5.5](docs/picks.md),
+inline delivery scored **8/8**. Letting the model choose fields on the
+first call scored **6/8**, used 12.20% fewer tokens and cost 24.89%
+less at measured cache rates, but took 9.60% longer. The model chose
+fields on three tasks and solved all three. On two others it answered
+from a directory without reading the missing facts. Two large PDFs
+drove the savings. See [per-task usage and follow-ups](docs/picks-tables.md).
+
+**Available since v0.8.0.** [Select fields in the source call](#select-fields-in-the-source-call)
+with an optional `_mcpOutput` argument. With paths supplied by a
+script, [64 local trials](docs/first.md) on the same four servers
+showed a 29.28% token reduction versus one deferred batch. Those
+trials measure delivery when the caller already knows the targets.
 
 **Available since v0.7.0.** [Use source-step cache and latency feedback](#use-cache-and-latency-feedback)
 to decide whether to show a directory. In [eight tasks with four real
@@ -306,7 +311,10 @@ source result to OpenCode.
   Use this argument only when it appears in the installed tool schema.
 - For fixed targets across all calls, [configure previews](#reduce-follow-up-requests)
   to avoid repeating the paths. For a single large string, selecting
-  its whole field rarely helps. See the [paired study](docs/first.md).
+  its whole field rarely helps. Compare the [scripted paths](docs/first.md)
+  with [model-selected fields](docs/picks.md). When the argument is
+  omitted, `onDemand` can still deliver a directory. Do not assume
+  the model will read missing fields before answering.
 
 ### Choose by size
 
@@ -516,7 +524,9 @@ follow multiple Responses requests. The [autonomous study](docs/choice.md)
 also scores the final answer. The [size study](docs/scale.md) measures
 controlled page ranges. The [feedback study](docs/feedback.md) tests
 cache and latency signals across four servers. The [first-call study](docs/first.md)
-compares the same field selections at two different points. Earlier studies measure the immediate
+compares the same field selections at two different points. The
+[GPT-5.5 follow-up](docs/picks.md) measures autonomous choices, cache
+hits, read failures and final answers. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

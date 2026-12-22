@@ -82,6 +82,19 @@ def response_events(model, number, tool, payload, call_id, usage=None):
                    for index, event in enumerate(events)).encode("utf-8")
 
 
+def with_selection(tool, payload, extra):
+    """Extend the harness's fixed source call using JSON data only."""
+    if not isinstance(extra, dict) or set(extra) != {"_mcpOutput"} or not isinstance(extra["_mcpOutput"], list):
+        raise ValueError("Only a selection array is permitted")
+    code = tool == "execute"
+    prefix, _, raw = payload.partition("(") if code else ("", "", payload)
+    args = parse(raw[:-1] if code else raw)
+    if not isinstance(args, dict) or "_mcpOutput" in args:
+        raise ValueError("Invalid source arguments")
+    text = json.dumps({**args, **extra}, separators=(",", ":"), allow_nan=False)
+    return f"{prefix}({text})" if code else text
+
+
 class Provider(http.server.BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -141,6 +154,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
                     if not items:
                         raise AssertionError("Missing source result")
                     payload = args
+                elif args is not None and not items and tool and call_id == CALL_ID:
+                    payload = server.extended = with_selection(tool, payload, args)
                 elif args is not None:
                     if not items or not any(t.get("name") == "mcp_output_read" for t in body["tools"]):
                         raise AssertionError("Reader unavailable")
@@ -187,6 +202,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             env[f"XDG_{kind.upper()}_HOME"] = str(work / kind)
         server.prompt, server.follow, server.failure = prompt, follow, None
         server.requests, server.observed, server.steps = 0, None, []
+        server.extended = None
         if setup:
             s, t, args = setup
             server.steps.append((f"{s}_{t}", json.dumps(args), "setup") if program is None else
@@ -216,6 +232,8 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
                                  f"receipt={receipt.exists()}, output={bool(server.observed)}")
         call, reply = server.observed
-        if call["name"] != target[0] or (call["input"] != program if program else parse(call["arguments"]) != args):
+        expected = server.extended or target[1]
+        if call["name"] != target[0] or (call["input"] != expected if program else
+                                         parse(call["arguments"]) != parse(expected)):
             raise AssertionError("unexpected tool call")
         return [parse(line) for line in receipt.read_text(encoding="utf-8").splitlines()], reply["output"]

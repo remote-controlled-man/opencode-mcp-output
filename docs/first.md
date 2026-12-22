@@ -63,8 +63,9 @@ specific pages or fields on a large structured result. Keep inline
 delivery for single-string documents. For repeated fixed selections
 use a configured preview. Try the stable reader only after checking
 real cached input and the permission to expose a reader before a
-result exists. The next validation step is a paid comparison with
-model-selected fields, live usage and end-to-end timing.
+result exists. [Study 10](picks.md) tests model-selected fields with live usage
+and end-to-end timing. It found two missed answers on the directory
+path and recommends keeping the feature opt-in.
 
 ## Conditions
 
