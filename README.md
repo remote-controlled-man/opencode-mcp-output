@@ -15,6 +15,14 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**New in v0.7.0.** [Use source-step cache and latency feedback](#use-cache-and-latency-feedback)
+to decide whether to show a directory. In [eight tasks with four real
+MCP servers](docs/feedback.md), feedback and inline delivery each scored
+8/8. Feedback used 12.49% fewer tokens and cost 11.52% less, but took
+10.53% longer overall. It changed one decision versus the size rule.
+The experiment includes a paid calibration step in every arm. The plugin
+uses existing usage data and sends no probes. This option defaults to off.
+
 **What a second round trip costs.** Across [30 paired GPT-5.5
 tasks](docs/live.md), reading one requested range saved **19.91% of
 tokens** and **37.46% in usage-based cost** but took **53.31% longer**
@@ -24,7 +32,7 @@ explicit range, and the measured cache hit rate may differ on other
 workloads. The [tables](docs/live-tables.md) separate these paid trials
 from retrospective estimates for the plugin's automatic policy.
 
-**New in v0.6.0.** [Choose inline or on-demand delivery by size](#choose-by-size).
+**Available since v0.6.0.** [Choose inline or on-demand delivery by size](#choose-by-size).
 Across [55 paired page ranges](docs/scale.md) the automatic policy used
 12.00% fewer tokens than inline delivery with an assumed 50% read.
 With the requested fraction supplied in advance, it saved 15.46%.
@@ -82,7 +90,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.6.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.7.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -110,7 +118,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.6.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.7.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -265,6 +273,36 @@ to 524,288. These settings can increase memory use and provider charges.
 The plugin never changes the host configuration. See [deployment limits
 and calibration](docs/scale.md#deployment-limits) before raising either.
 
+### Use cache and latency feedback
+
+For tools that usually need only a small slice, add a positive integer
+`maxStepMs` to that tool's `autoRead` entry. This example accepts an
+extra read when the source step took at most four seconds and the
+expected byte savings clear a cache-adjusted threshold.
+
+```json
+{
+  "tools": ["docs.extract"],
+  "onDemand": ["docs.extract"],
+  "autoRead": {
+    "docs.extract": { "expectedFraction": 0.1, "maxStepMs": 4000 }
+  }
+}
+```
+
+The plugin reads OpenCode's existing source message. It makes no
+calibration request. At a 75% input cache hit rate the default overhead
+allowance drops from 49,152 to about 19,661 bytes. A slower source step
+keeps the usual inline view. The ceiling applies to that step only.
+It does not impose a deadline or predict the next hit. Without useful
+timing the size rule applies. With missing usage a slow step still
+keeps the result inline. Invalid ceilings keep it inline too.
+
+Use the [same host limits](#choose-by-size) as for the size rule.
+Keep `expectedFraction` realistic for your tasks. Omit `maxStepMs`
+to return to size-only decisions. See the [measured trade-offs](docs/feedback.md)
+before enabling this for a latency-sensitive workflow.
+
 ### Reduce follow-up requests
 
 Choose an option according to when you know the target. The example
@@ -403,7 +441,8 @@ The plugin makes no network requests and writes no files itself.
 The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
 follow multiple Responses requests. The [autonomous study](docs/choice.md)
 also scores the final answer. The [size study](docs/scale.md) measures
-controlled page ranges. Earlier studies measure the immediate
+controlled page ranges. The [feedback study](docs/feedback.md) tests
+cache and latency signals across four servers. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

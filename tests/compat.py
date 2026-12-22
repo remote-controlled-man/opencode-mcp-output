@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 import unittest
 
 from . import driver, fixture
@@ -198,6 +199,36 @@ class Compatibility(unittest.TestCase):
                     receipts, _ = driver.run(commands, [("book", "extract", {})], program, options, follow=follow)
                     self.assertEqual(receipts, ["extract"])
                     self.assertEqual(len(seen), 2 if fraction == 0.1 else 1)
+                    self.assertEqual(seen[-1], data)
+
+    def test_step_feedback(self):
+        _, data, _ = fixture.sample("book")
+        for mode in ("direct", "code"):
+            for cached, ceiling, directory in [(0, 30000, False), (8000, 30000, True), (8000, 1, False)]:
+                with self.subTest(mode=mode, cached=cached, ceiling=ceiling):
+                    seen = []
+
+                    def follow(body):
+                        replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                        if not replies:
+                            time.sleep(0.03)
+                            return
+                        seen.append(driver.parse(replies[-1]))
+                        self.assertEqual(any(t.get("name") == "mcp_output_read" for t in body["tools"]), directory)
+                        if directory and len(seen) == 1:
+                            return {"ref": seen[0]["ref"], "path": ""}
+
+                    follow.usage = {"input_tokens": 10000, "input_tokens_details": {"cached_tokens": cached},
+                                    "output_tokens": 1, "output_tokens_details": {"reasoning_tokens": 0},
+                                    "total_tokens": 10001}
+                    program = "return await tools.book.extract({})" if mode == "code" else None
+                    commands = {"book": [sys.executable, "-I", fixture.__file__, "book", "{receipt}"]}
+                    policy = {"expectedFraction": 0.1, "overheadBytes": 22000, "maxStepMs": ceiling}
+                    options = {"tools": ["book.extract"], "onDemand": ["book.extract"],
+                               "readLimitBytes": 24000, "autoRead": {"book.extract": policy}}
+                    receipts, _ = driver.run(commands, [("book", "extract", {})], program, options, follow=follow)
+                    self.assertEqual(receipts, ["extract"])
+                    self.assertEqual(len(seen), 2 if directory else 1)
                     self.assertEqual(seen[-1], data)
 
     def test_projection(self):

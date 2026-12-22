@@ -86,7 +86,7 @@ function directory(ref, data, picks) {
   return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning, preview })
 }
 
-function useDirectory(policy, text, data, view, limit) {
+function useDirectory(policy, text, data, view, limit, message) {
   if (policy === undefined) return true
   if (!policy || typeof policy !== "object" || Array.isArray(policy)) return false
   const { expectedFraction = 0.5, overheadBytes = 49152 } = policy
@@ -94,7 +94,20 @@ function useDirectory(policy, text, data, view, limit) {
       !Number.isSafeInteger(overheadBytes) || overheadBytes < 0) return false
   // A read can expand a compact result. The directory is sent again with that read.
   const read = Math.ceil(Buffer.byteLength(JSON.stringify(data)) * expectedFraction)
-  return read <= limit && Buffer.byteLength(text) - 2 * Buffer.byteLength(view) - read > overheadBytes
+  const saving = Buffer.byteLength(text) - 2 * Buffer.byteLength(view) - read
+  if (read > limit) return false
+  if (policy.maxStepMs === undefined) return saving > overheadBytes
+  if (!Number.isSafeInteger(policy.maxStepMs) || policy.maxStepMs <= 0) return false
+  // Use the step that produced this call. Later reads must not change the original route.
+  const { created, streamed } = message.time ?? {}
+  if (!Number.isFinite(created) || !Number.isFinite(streamed) || streamed <= created) return saving > overheadBytes
+  if (streamed - created > policy.maxStepMs) return false
+  const { input, cache } = message.tokens ?? {}
+  if (![input, cache?.read, cache?.write].every(n => Number.isSafeInteger(n) && n >= 0)) return saving > overheadBytes
+  // Host input excludes cached reads and writes. Keep a fifth for non-reusable work.
+  const total = input + cache.read + cache.write
+  const hit = total > 0 ? cache.read / total : 0
+  return saving > overheadBytes * (1 - 0.8 * hit)
 }
 
 export async function setup(ctx) {
@@ -146,7 +159,7 @@ export async function setup(ctx) {
           if (!data || typeof data !== "object" || Object.hasOwn(data, "$mcpOutput")) continue
           const view = directory(mark.ref, data, ctx.options.previewReads?.[mark.tool])
           if (text.length - view.length < 512) continue
-          if (!useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit)) continue
+          if (!useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
           rows.set(part.id, { ...mark, text, data, view })
         } catch {
           // Unknown or damaged records must not prevent a normal request.

@@ -50,6 +50,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_live
           python3 -m tests.longtext.live > "$RUNNER_TEMP/live.md"
           diff -u docs/live-tables.md "$RUNNER_TEMP/live.md"
+          python3 -m unittest -v tests.longtext.test_feedback
+          python3 -m tests.longtext.feedback > "$RUNNER_TEMP/feedback.md"
+          diff -u docs/feedback-tables.md "$RUNNER_TEMP/feedback.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

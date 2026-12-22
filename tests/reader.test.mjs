@@ -279,3 +279,50 @@ test("autoRead counts the restored size, previews and the configured tool only",
   legacy.record()
   assert.equal((await legacy.request()).results[0].$mcpOutput, "mcp_output_read")
 })
+
+test("a recent cache hit can make a smaller range worthwhile, while slow source steps favor inline", async () => {
+  const data = { pages: ["x".repeat(30000)] }
+  for (const [cached, ms, read] of [[8000, 2000, true], [0, 2000, false], [8000, 2001, false]]) {
+    const c = await client({ autoRead: { [tool]: { expectedFraction: 0.2, maxStepMs: 2000 } } })
+    c.record(data)
+    Object.assign(c.history[0], {
+      time: {created: 1000, streamed: 1000 + ms, completed: 9000},
+      tokens: {input: 12000 - cached, cache: {read: cached, write: 0}},
+    })
+    const { results: [view], tools } = await c.request()
+    assert.equal(!!tools.mcp_output_read, read)
+    if (!read) assert.deepEqual(view, data)
+    else assert.equal(view.$mcpOutput, "mcp_output_read")
+  }
+})
+
+test("unknown measurements leave the size rule intact and invalid limits keep ordinary delivery", async () => {
+  const fast = { created: 1, streamed: 501 }
+  const warm = { input: 100, cache: { read: 9900, write: 0 } }
+  for (const [size, time, tokens, maxStepMs, read] of [
+    [30000, undefined, warm, 2000, false], [80000, undefined, undefined, 2000, true],
+    [30000, fast, { input: -1, cache: warm.cache }, 2000, false],
+    [30000, fast, { input: 100, cache: { read: 9900, write: 30000 } }, 2000, false],
+    [30000, fast, warm, undefined, false], [80000, fast, warm, "2000", false],
+    [80000, fast, warm, 0, false], [80000, fast, { input: 0, cache: { read: 0, write: 0 } }, 2000, true],
+  ]) {
+    const c = await client({ autoRead: { [tool]: { expectedFraction: 0.1, maxStepMs } } })
+    c.record({ text: "x".repeat(size) })
+    Object.assign(c.history[0], { time, tokens })
+    assert.equal(!!(await c.request()).tools.mcp_output_read, read)
+  }
+})
+
+test("a later slow step cannot change a prior directory or disable retrieval", async () => {
+  const c = await client({ readLimitBytes: 50000, autoRead: { [tool]: { expectedFraction: 0.1, maxStepMs: 1500 } } })
+  const data = { pages: ["abc".repeat(10000)] }
+  c.record(data, "first")
+  Object.assign(c.history[0], { time: { created: 100, streamed: 1300 },
+    tokens: { input: 2000, cache: { read: 8000, write: 0 } } })
+  const { results: [initial] } = await c.request()
+  assert.equal(initial.$mcpOutput, "mcp_output_read")
+  c.record(data, "later")
+  Object.assign(c.history[1], { time: { created: 1800, streamed: 5200 }, tokens: c.history[0].tokens })
+  assert.deepEqual((await c.request()).results, [initial, data])
+  assert.deepEqual(await c.read({ ref: initial.ref, path: "" }), data)
+})

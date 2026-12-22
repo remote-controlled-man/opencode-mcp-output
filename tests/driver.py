@@ -34,7 +34,7 @@ def check_version():
     print(version, flush=True)
 
 
-def response_events(model, number, tool, payload, call_id):
+def response_events(model, number, tool, payload, call_id, usage=None):
     response = {"id": f"resp_probe_{number}", "object": "response", "created_at": 0,
                 "model": model, "status": "in_progress", "output": []}
     events = [{"type": "response.created", "response": response}]
@@ -74,7 +74,7 @@ def response_events(model, number, tool, payload, call_id):
              "content_index": 0, "delta": answer},
         ])
     events.append({"type": "response.output_item.done", "output_index": 0, "item": item})
-    usage = {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
+    usage = usage or {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 1,
              "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 2}
     events.append({"type": "response.completed", "response": {**response, "status": "completed",
                    "output": [item], "usage": usage}})
@@ -132,9 +132,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
             name = server.steps[0][0]
             if any(t.get("name") == name for t in body.get("tools", [])):
                 tool, payload, call_id = server.steps.pop(0)
+        usage = None
         if server.follow and server.prompt in json.dumps(body.get("input")) and "tools" in body:
             try:
                 args = server.follow(body)
+                usage = getattr(server.follow, 'usage', None)
                 if isinstance(args, str):
                     if not items:
                         raise AssertionError("Missing source result")
@@ -146,7 +148,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
                     call_id = f"read_{server.requests}"
             except Exception as exc:
                 server.failure = exc
-        self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id))
+        self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id, usage))
 
 
 def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT):

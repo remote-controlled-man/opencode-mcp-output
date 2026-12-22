@@ -118,6 +118,17 @@ plugin stores no usage profile, sends no probe and changes no host limit.
 Because references are resolved against the current settings, changing
 the policy may retire a prior reference. The retained result is unchanged.
 
+A per-tool `maxStepMs` opts into [source-step feedback](feedback.md).
+The context hook and reader use the same assistant message that owns
+the matched call. The elapsed time is `streamed - created` in milliseconds.
+A slow step keeps inline delivery. For a fast step the host reports
+uncached input separately from cache reads and writes. The threshold
+multiplier is `1 - 0.8 × read / (input + read + write)`. Treat a zero
+denominator as a cold cache. Missing time or unusable counts retain
+the size comparison, with a measured slow step taking priority.
+These heuristics change only the choice of view. Later assistant
+messages do not supply measurements for earlier references.
+
 ### Reusing a result
 
 A preview and a batch use the same pointer and range evaluator on the
