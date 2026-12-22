@@ -54,7 +54,7 @@ def controls():
     return docs
 
 
-def observations(name,case,arm,turns,docs,catalog):
+def observations(name,case,arm,turns,docs,catalog, *, autonomous=False):
     check(len(turns)==3,"Missing questions")
     hashes = [t["fileHash"] for t in turns]
     check(all(re.fullmatch("[a-f0-9]{64}",v) for v in hashes) and hashes[1]==hashes[2] and
@@ -69,11 +69,16 @@ def observations(name,case,arm,turns,docs,catalog):
         if fresh_call:
             latest = i
             check(t["sourceHash"] in sources,"Unknown source")
-        check(latest is not None and t["used"]==CALL_ID+str(latest),"Missing or misdirected source")
         check(arm!="refresh" or fresh_call,"Skipped a required source")
-        origin = turns[latest]
-        doc = sources[origin["sourceHash"]]
-        current = hashes[i]==hashes[latest] and doc==docs[name+(".new" if edited else ".old")]
+        if latest is None:
+            check(autonomous and t["used"] is None and t["initial"] is None and t["added"] is None
+                  and len(steps)==1, "Missing source")
+            current = False
+        else:
+            check(t["used"]==CALL_ID+str(latest),"Missing or misdirected source")
+            origin = turns[latest]
+            doc = sources[origin["sourceHash"]]
+            current = hashes[i]==hashes[latest] and doc==docs[name+(".new" if edited else ".old")]
         read = any(s["action"]=="read" for s in steps)
         check([s["action"] for s in steps]==(["source"] if fresh_call else [])+
               (["read"] if read else [])+["answer"],"Wrong sequence")
@@ -86,7 +91,7 @@ def observations(name,case,arm,turns,docs,catalog):
               and type(t["ms"]) is int and 0<sum(s["ms"] for s in steps)<=t["ms"]+2,
               "Inconsistent history, timing or usage")
         prior += len(steps)-1
-        if not fresh_call:
+        if latest is not None and not fresh_call:
             expected = parse(origin["initial"])
             if t["added"] is not None:
                 check(arm=="fill" and name=="pdf-depot","Unexpected expansion")
@@ -97,7 +102,7 @@ def observations(name,case,arm,turns,docs,catalog):
             check(t["added"] is None,"Fresh call cannot augment history")
         if not read:
             check(t["afterReadMs"]==0,"Unexpected follow-up")
-        route = validate_delivery(name,arm,i,t,doc,seen)
+        route = "absent" if latest is None else validate_delivery(name,arm,i,t,doc,seen)
         complete = steps[-1]["status"]=="completed"
         rows.append(dict(t,route=route,fresh=current,exact=complete and correct(t["answer"],key(name,case,i)),
                          oldAnswer=edited and complete and correct(t["answer"],key(name,"steady",i))))
@@ -115,7 +120,7 @@ def covered(name,rows,i):
         return True
     path = "/pages/" + str((6,10,6)[i])
     v = parse(t["initial"])
-    if any(x["path"]==path for x in v["preview"]):
+    if any(x["path"]==path for x in v.get("preview",[])):
         return True
     for row in rows[:i]:
         for step in row["steps"]:
@@ -228,18 +233,20 @@ def stats(data,arm,indices=(0,1,2)):
     return m
 
 
-def paired(data,arm,control):
+def paired(data,arm,control, *, outcome="exact"):
     a,b = subset(data,arm),subset(data,control)
     check(a and a.keys()==b.keys(),"Unmatched dialogues")
-    wins = dict.fromkeys(("tokens","wall","usd","triple","qualified"),0)
+    wins = dict.fromkeys(("tokens","wall","usd","triple","qualified","both"),0)
     for k in a:
         x,y = metrics(a[k]["turns"]),metrics(b[k]["turns"])
         improved = [f for f in ("tokens","wall","usd") if x[f]<y[f]]
         for f in improved:
             wins[f] += 1
+        good = all(t[outcome] and t["fresh"] for row in (a[k],b[k]) for t in row["turns"])
+        wins["both"] += good
         if len(improved)==3:
             wins["triple"] += 1
-            if all(t["fresh"] and t["exact"] for row in (a[k],b[k]) for t in row["turns"]):
+            if good:
                 wins["qualified"] += 1
     return dict(n=len(a),**wins)
 

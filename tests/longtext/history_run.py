@@ -23,6 +23,8 @@ from .usage import credential, metering, request
 
 
 class Turn:
+    autonomous = False
+
     def __init__(self, alias, arm, index, group, respond, past, answers):
         self.alias, self.group, self.respond = alias, group, respond
         self.snapshot = arm == "snapshot" and index > 0
@@ -68,6 +70,11 @@ class Turn:
                 check(any(t["name"] == READER for t in data["tools"]), "Missing reader")
                 data["tool_choice"] = {"type":"allowed_tools","mode":"auto",
                                        "tools":[{"type":"function","name":READER}]}
+        deciding = self.autonomous and not self.steps
+        if deciding:
+            allowed = ["open_source"] + ([READER] if ref else [])
+            data["tool_choice"] = {"type":"allowed_tools", "mode":"auto",
+                                   "tools":[{"type":"function","name":name} for name in allowed]}
         start = time.monotonic()
         result = self.respond(data)
         step = dict(**metering(result), tier=result.get("service_tier"), ms=elapsed(start),
@@ -75,7 +82,7 @@ class Turn:
         self.steps.append(step)
         self.usage = result["usage"]
         actions = [p for p in result["output"] if p["type"].endswith("_call")]
-        if opening:
+        if (opening and not deciding) or (deciding and actions and actions[0]["name"]=="open_source"):
             check(len(actions)==1 and actions[0]["name"]=="open_source" and
                   driver.parse(actions[0]["arguments"]) == {} and step["status"]=="completed", "Unexpected source")
             step["action"] = "source"

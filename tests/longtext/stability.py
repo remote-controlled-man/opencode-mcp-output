@@ -100,13 +100,13 @@ def restored(text):
     return doc
 
 
-def accounting(rows):
+def accounting(rows, *, limit=432, budget=20):
     last, spent, extra = 0, 0, 0
     for row in rows:
         n, total = row["attempt"], row["committed"]
         skipped = n - last - len(row["steps"])
         difference = total - spent - metrics([row])["usd"]
-        check(type(n) is int and skipped >= 0 and n <= 432 and spent <= total <= 20, "Budget exceeded")
+        check(type(n) is int and skipped >= 0 and n <= limit and spent <= total <= budget, "Budget exceeded")
         if skipped:
             check(difference > 0, "Unaccounted attempt")
             extra += difference

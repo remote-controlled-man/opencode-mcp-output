@@ -345,6 +345,9 @@ source in its input. It schedules the source only when needed.
 This comparison works with controlled prompts. Never treat arbitrary
 user text as authorization to skip a source. Ordinary OpenCode models
 can reopen a file even with the hint or ignore a refresh request.
+[Study 16](decisions.md) measures both decisions with a restricted
+model tool list. The source receipt establishes whether a call happened.
+A hint alone cannot establish a fresh answer.
 
 **Trust and time limits.** Configuring a path explicitly allows local
 file reads, including before the parser runs. Use trusted directories,

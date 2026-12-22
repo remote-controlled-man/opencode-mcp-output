@@ -15,7 +15,22 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.13.0** · [Check a local file before a follow-up](#check-a-local-file-before-a-follow-up).
+**[Study 16 · When GPT-5.5 chooses whether to reopen a file](docs/decisions.md)**
+
+Across 96 three-question dialogues, version hints with automatic
+filling scored **68/72** against **72/72** with a required refresh.
+The model answered **36/36** on unchanged files, but ignored four
+refresh instructions after OCR edits. It used 29.36% fewer tokens,
+cost 30.07% less on measured usage and took 29.07% less question
+time overall. **Keep file reuse opt-in.** Require a new source
+receipt after edits when freshness matters. See the
+[per-question results](docs/decisions-tables.md).
+This study uses the unchanged v0.13.0 plugin.
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
+**Available since v0.13.0** · [Check a local file before a follow-up](#check-a-local-file-before-a-follow-up).
 In [48 three-question dialogues](docs/versions.md) a controlled caller
 used the plugin's file check to skip 24 of 48 source calls. Including
 missing pages preserved **48/48** answers and used **30.02% fewer
@@ -24,9 +39,6 @@ than refreshing on every question. Checking versions alone scored
 **44/48**, including two answers from the old PDF. Keep this opt-in
 for pinned, read-only local files. An ordinary model may ignore the
 hint. See the [full tables](docs/versions-tables.md).
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **Available since v0.12.0** · [Reuse a document across questions](#reuse-a-document-across-questions).
 In [48 three-question dialogues on four MCP servers](docs/history.md),
@@ -584,7 +596,10 @@ reference. A changed file, unknown version or unsuitable preview
 calls for reopening. **The model decides whether to follow the hint.**
 The plugin executes any actual source invocation normally. The
 [experiment](docs/versions.md) used a controlled caller to enforce
-the choice. Check the source directly when freshness is critical.
+the choice. In [the follow-up with model decisions](docs/decisions.md)
+GPT-5.5 sometimes ignored the instruction to reopen a changed file.
+If freshness matters, require a fresh source receipt after an edit
+before accepting the answer.
 
 - Keep `fill` enabled (the default inside this opt-in). Setting it to
   `false` delegates missing fields to the model. This produced stale
@@ -818,7 +833,8 @@ the selector out of the initial request. The
 [repeated cache study](docs/stability.md) separates reader visibility
 from changes in the selected delivery. The [document reuse study](docs/history.md)
 tests multiple questions in the same session. The [file version study](docs/versions.md)
-compares unchanged and edited documents. Earlier studies measure the immediate
+compares unchanged and edited documents. The [model decision study](docs/decisions.md)
+tracks when GPT-5.5 followed or ignored the file hints. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

@@ -4,6 +4,9 @@
 [Measured tables](versions-tables.md) · [Dialogues](../evidence/versions.jsonl) ·
 [Source controls](../evidence/version-sources.jsonl) · [Reproduction](#reproduce)
 
+[Study 16](decisions.md) repeats the tasks with GPT-5.5 choosing
+whether to open the file. Use that study to assess reliance on hints.
+
 ## Decision
 
 **Keep file checking opt-in. Enable automatic filling when using

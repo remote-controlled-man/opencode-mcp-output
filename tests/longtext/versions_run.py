@@ -101,11 +101,11 @@ def variants():
     return result
 
 
-def dialogue(name, case, arm, files, meter, oracle=None):
+def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offline=scripted):
     path, old, new = files[name]
     alias,args,opts = invocation(name,"stable")
     opts["reuseDocuments"] = opts.pop("autoPreview")
-    if arm!="refresh":
+    if arm in ("version","fill"):
         field = next(k for k in ("path","file_path","uri") if k in args)
         opts["currentFile"] = dict(tool=TASKS[alias]["tool"], argument=field, args=args,
                                    revision="study15-v1",fill=arm=="fill")
@@ -123,17 +123,20 @@ def dialogue(name, case, arm, files, meter, oracle=None):
                     os.utime(path,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
                     check(path.stat().st_mtime_ns==stamp.st_mtime_ns,"mtime changed")
                 fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
-                run = FileTurn(alias,arm,i,group,meter or scripted,past,answers)
+                run = turn(alias,arm,i,group,meter or offline,past,answers)
                 run.question = "Current file: "+question
                 initial, source, ms = execute(alias,args,opts,run,question=run.question,
                                               launched=targets[i].result(),dialogue=(home,i,False))
-                check(run.answer is not None and normalize(initial,str(Path.cwd()))==run.initial,"Missing result")
+                shown = normalize(initial,str(Path.cwd())) if initial is not None else None
+                check(run.answer is not None and shown==run.initial,"Missing result")
                 check(hashlib.sha256(path.read_bytes()).hexdigest()==fingerprint,"Concurrent edit")
                 if source and oracle is not None:
                     oracle.setdefault(name+(".new" if case=="edit" and i else ".old"),run.document)
                 turns.append(dict(steps=run.steps, ms=ms, answer=run.answer, initial=run.initial,
                                   fileHash=fingerprint, sourceHash=source, used=run.source_id, added=run.expanded,
                                   afterReadMs=(round(1000*(run.finished-run.read_at)) if hasattr(run,"read_at") else 0)))
+                if hasattr(run,"hint"):
+                    turns[-1]["hint"] = run.hint
                 answers.append(run.answer)
                 past = past+run.calls[len(past):]
         return dict(turns=turns,elapsed=elapsed(start),live=meter is not None)
@@ -143,17 +146,17 @@ def dialogue(name, case, arm, files, meter, oracle=None):
 LIMIT, BUDGET = 432, 12
 
 
-def todo(output, ledger, resume):
+def todo(output, ledger, resume, *, order=schedule):
     def count(row):
         check(len(row["turns"])==3,"Incomplete dialogue")
         return sum(len(v["steps"]) for v in row["turns"])
-    return remaining(output,ledger,resume,jobs=list(schedule()),count=count)
+    return remaining(output,ledger,resume,jobs=list(order()),count=count)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, turn=FileTurn, offline=scripted, jobs_for=todo, limit=LIMIT, budget=BUDGET, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--send",action="store_true",help="Paid, up to 432 attempts and USD 12")
+    parser.add_argument("--send",action="store_true",help=f"Paid, up to {limit} attempts and USD {budget}")
     parser.add_argument("--keychain",action="store_true")
     parser.add_argument("--resume",action="store_true")
     parser.add_argument("--controls",action="store_true",help="Capture both file versions with scripted answers")
@@ -162,7 +165,7 @@ def main():
         parser.error("Only --send supports --keychain and --resume. Controls must be offline.")
     os.umask(0o077)
     ledger = args.output.with_suffix(".ledger")
-    jobs = todo(args.output,ledger,args.resume)
+    jobs = jobs_for(args.output,ledger,args.resume)
     if not jobs:
         return
     driver.check_version()
@@ -176,10 +179,10 @@ def main():
             for item in oracle.items():
                 print(wire(item),file=fp)
             return
-        meter = RetryingMeter(ledger,credential(args.keychain),limit=LIMIT,budget=BUDGET) if args.send else None
+        meter = RetryingMeter(ledger,credential(args.keychain),limit=limit,budget=budget) if args.send else None
         for r,name,case,arm in jobs:
             label = f"{r}.{name}.{case}.{arm}"
-            row = dialogue(name,case,arm,files,meter)
+            row = dialogue(name,case,arm,files,meter,turn=turn,offline=offline)
             if meter:
                 row.update(attempt=meter.calls,committed=meter.spent)
             print(wire([label,row]), file=fp, flush=True)

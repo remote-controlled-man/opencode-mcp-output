@@ -16,6 +16,7 @@ import threading
 MODEL = "gpt-5.5"
 PROMPT = "Use the requested local MCP tools, then say OK."
 CALL_ID = "call_mcp_output_probe"
+NO_SOURCE = object()  # Direct answer before any source, distinct from scheduling a fresh call.
 
 
 def parse(text):
@@ -139,7 +140,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
         server = self.server
         server.requests += 1
         select = getattr(server.follow,"select_source",None)
-        if select and server.steps and server.failure is None and "tools" in body:
+        if (select and server.steps and server.failure is None and "tools" in body and
+                server.prompt in json.dumps(body.get("input"))):
             try:
                 earlier = select(body)
                 if earlier:
@@ -163,7 +165,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 args = server.follow(body)
                 usage = getattr(server.follow, 'usage', None)
                 if isinstance(args, str):
-                    if not items:
+                    if not items and server.source_id is not NO_SOURCE:
                         raise AssertionError("Missing source result")
                     payload = args
                 elif args is not None and not items and tool and call_id == server.source_id:
@@ -250,6 +252,10 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             thread.join()
         if server.failure:
             raise server.failure
+        if server.source_id is NO_SOURCE:
+            if status or server.steps or server.observed or receipt.exists() or not server.skipped or not isinstance(follow.answer,str):
+                raise AssertionError("Invalid answer without a source")
+            return [], None
         if status or server.steps or not server.observed or receipt.exists() == server.skipped:
             raise AssertionError(f"exit={status}, requests={server.requests}, steps left={len(server.steps)}, "
                                  f"receipt={receipt.exists()}, output={bool(server.observed)}")
