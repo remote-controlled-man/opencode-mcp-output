@@ -4,7 +4,7 @@ from tests import driver
 
 
 class Decisions(unittest.TestCase):
-    def turn(self, reply, suffix="", arm="fill", *, prior=True):
+    def turn(self, reply, suffix="", arm="fill", *, prior=True, turn_class=None):
         from .decisions_run import DecisionTurn
         question = "Current file: Give the lot on page 11."
         calls = [{"call_id":driver.CALL_ID+"0","name":"reader_read_pdf_as_text","arguments":"{}"},
@@ -12,7 +12,7 @@ class Decisions(unittest.TestCase):
         body = {"model":driver.MODEL, "tools":[{"type":"function","name":"mcp_output_read"}],
                 "input":calls+[{"role":"user","content":question+suffix}]}
         sent = []
-        turn = DecisionTurn("pdf-three",arm,int(prior),"local",lambda data: sent.append(data) or reply,calls,[])
+        turn = (turn_class or DecisionTurn)("pdf-three",arm,int(prior),"local",lambda data: sent.append(data) or reply,calls,[])
         turn.question = question
         chosen = turn.select_source(body)
         result = turn(body)

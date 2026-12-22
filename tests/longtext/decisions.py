@@ -26,7 +26,7 @@ def schedule():
                     yield r+1, name, ("steady","edit")[case], ARMS[(j+case+2*r+offset)%4]
 
 
-def audit(name, case, arm, turns, *, docs=None, baseline=None):
+def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hint=False):
     docs = versions.controls() if docs is None else docs
     baseline = read_records("stability") if baseline is None else baseline
     catalog = baseline["1."+name+".stable"]["steps"][0]["catalog"]
@@ -35,6 +35,8 @@ def audit(name, case, arm, turns, *, docs=None, baseline=None):
     previous = None
     for i,t in enumerate(turns):
         hints = {"none"} if arm in ("refresh","plain") else {"same","reopen"}
+        if allow_missing_hint:
+            hints.add("none")
         check(t["hint"] in hints,"Wrong hint for arm")
         if t["added"] is not None:
             check(arm=="fill" and t["hint"]=="same" and name=="pdf-depot" and previous is not None
@@ -80,15 +82,15 @@ def audit(name, case, arm, turns, *, docs=None, baseline=None):
     return rows
 
 
-def verified(data, *, partial=False):
-    expected = [".".join(map(str,job)) for job in schedule()]
+def verified(data, *, partial=False, order=schedule, score=audit, limit=LIMIT, budget=BUDGET):
+    expected = [".".join(map(str,job)) for job in order()]
     check(data and list(data)==(expected[:len(data)] if partial else expected),"Unexpected schedule")
     docs, baseline = versions.controls(), read_records("stability")
     results, ledger, models = {}, [], set()
     for label,row in data.items():
         check(row["live"] is True,"Cannot score scripted answers")
         _,name,case,arm = label.split(".")
-        turns = audit(name,case,arm,row["turns"],docs=docs,baseline=baseline)
+        turns = score(name,case,arm,row["turns"],docs=docs,baseline=baseline)
         steps = [s for r in turns for s in r["steps"]]
         models.update(s["model"] for s in steps)
         check(type(row["elapsed"]) is int and row["elapsed"]>=sum(t["ms"] for t in turns)-2,
@@ -96,7 +98,7 @@ def verified(data, *, partial=False):
         ledger.append(dict(row,ms=row["elapsed"],steps=steps))
         results[label] = dict(row,turns=turns)
     check(len(models)==1,"Model changed")
-    stability.accounting(ledger,limit=LIMIT,budget=BUDGET)
+    stability.accounting(ledger,limit=limit,budget=budget)
     return results
 
 
@@ -145,6 +147,10 @@ def render(data):
     print("# Study 16 · Model decisions on repeated file questions\n")
     print("[Report](decisions.md) · [Session records](../evidence/decisions.jsonl) · "
           "[Version controls](../evidence/version-sources.jsonl)\n")
+    render_tables(data, ARMS)
+
+
+def render_tables(data, arms, *, constraints=False):
     print("## Outcomes\n")
     print("Current requires a source matching the current file and reference extraction. Supported requires "
           "an exact answer and the current evidence in its final request. Old counts answers matching the "
@@ -155,7 +161,7 @@ def render(data):
     for label,group,indices in groups(data):
         if not group:
             continue
-        for a in ARMS:
+        for a in arms:
             m = summary(group,a,indices)
             total = f"{m['elapsed']/1000:.3f}" if m["elapsed"] is not None else "—"
             outcomes.append([label,a,f"{m['exact']}/{m['n']}",m["fresh"],m["supported"],m["oldAnswer"],
@@ -167,7 +173,8 @@ def render(data):
                 wins.append([label,a,*paired(group,a)])
     table("Sample Policy Exact Current Supported Old Absent Stale MCP Reads API Tokens Hit USD Time Elapsed".split(),outcomes)
     print("\n## Actions and hints\n")
-    print("Open, read and answer partition first decisions. Only refresh forces the open. Extra counts "
+    rule = "See the first action constraints above." if constraints else "Only refresh forces the open."
+    print(f"Open, read and answer partition first decisions. {rule} Extra counts "
           "reader calls after opening. Failed includes partial results. Same and reopen count hints. "
           "Unsafe counts same hints without a current prior source. Redone counts opens despite same. "
           "Ignored counts reopen hints without an open. "
@@ -178,7 +185,7 @@ def render(data):
           "answers after a reader call, including local reading in tail time. These totals are already "
           "included above. Complete counts dialogues with three supported answers.\n")
     costs = []
-    for a in ARMS:
+    for a in arms:
         m = summary(data,a)
         cold = stability.charge(m["inputs"],m["output"],0)
         costs.append([a,m["complete"],f"{m['inputs']:,}",f"{m['cached']:,}",f"{m['output']:,}",f"{cold:.6f}",
@@ -199,9 +206,13 @@ def render(data):
             m = metrics([t])
             flags = ["yes" if x else "no" for x in (t["added"] is not None,t["fresh"],t["visible"],t["exact"],t["oldAnswer"])]
             path = " → ".join(s["action"] for s in t["steps"])
-            questions.append([label,i,t["hint"],path,*flags,f"{m['inputs']:,}",f"{m['cached']:,}",
+            mode = ["forced" if t["forced"] else "auto"] if constraints else []
+            questions.append([label,i,t["hint"],*mode,path,*flags,f"{m['inputs']:,}",f"{m['cached']:,}",
                               m["output"],f"{m['usd']:.6f}",f"{m['wall']/1000:.3f}"])
-    table("Dialogue Q Hint Actions Added Current Visible Exact Old Input Cached Output USD Seconds".split(),questions)
+    columns = "Dialogue Q Hint Actions Added Current Visible Exact Old Input Cached Output USD Seconds".split()
+    if constraints:
+        columns.insert(3,"Mode")
+    table(columns,questions)
 
 
 if __name__=="__main__":

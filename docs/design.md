@@ -349,6 +349,15 @@ can reopen a file even with the hint or ignore a refresh request.
 model tool list. The source receipt establishes whether a call happened.
 A hint alone cannot establish a fresh answer.
 
+[Study 17](hybrid.md) adds a [caller constraint](../tests/longtext/hybrid_run.py)
+before the first model response of each question. It allows a choice only
+when the exact question gained the unchanged notice and the latest source
+is still in the verified dialogue. Otherwise it requires `open_source({})`
+and checks for a real extraction receipt before accepting the answer.
+Unexpected question text or lost history stops the dialogue. Enforce this
+in a caller that owns the question and dispatch. Installing the plugin
+alone leaves tool selection to the model.
+
 **Trust and time limits.** Configuring a path explicitly allows local
 file reads, including before the parser runs. Use trusted directories,
 stable access rights and a deterministic read-only parser. A digest

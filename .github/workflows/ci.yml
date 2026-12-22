@@ -77,6 +77,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_decisions
           python3 -m tests.longtext.decisions > "$RUNNER_TEMP/decisions.md"
           diff -u docs/decisions-tables.md "$RUNNER_TEMP/decisions.md"
+          python3 -m unittest -v tests.longtext.test_hybrid
+          python3 -m tests.longtext.hybrid > "$RUNNER_TEMP/hybrid.md"
+          diff -u docs/hybrid-tables.md "$RUNNER_TEMP/hybrid.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

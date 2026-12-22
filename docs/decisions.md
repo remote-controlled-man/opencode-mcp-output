@@ -304,10 +304,9 @@ The request includes a fixed opener and limits the model to that
 opener and the local reader. The instructions specify JSON answers,
 permit nulls and limit the number of reads. A stock unrestricted
 OpenCode session has different instructions, tools and permissions.
-The observed numbers therefore apply to this protocol. Future work
-should test a caller that requires a current receipt when the file
-changes and leaves read selection to the model for verified repeats.
-This study does not measure such a hybrid policy.
+The observed numbers therefore apply to this protocol. [Study 17](hybrid.md)
+tests a caller that requires a new extraction on edits and leaves
+read selection to the model for verified repeats.
 
 ## Reproduce
 

@@ -21,10 +21,13 @@ NOTICES = {
 class DecisionTurn(FileTurn):
     def __init__(self, alias, arm, index, group, respond, past, answers):
         super().__init__(alias,arm,index,group,respond,past,answers)
-        self.autonomous = arm != "refresh"
+        self.arm = arm
+
+    def allow_choice(self, previous):
+        return self.arm != "refresh"
 
     def select_source(self, body):
-        # Called before the driver schedules any source. Inspect the suffix for logging only.
+        # Called before the driver schedules any source. Study 16 logs the suffix without enforcing it.
         user = body["input"][-1]
         check(user.get("role")=="user" and not self.steps, "Expected the first user frame")
         content = user["content"]
@@ -33,6 +36,7 @@ class DecisionTurn(FileTurn):
         self.hint = NOTICES[text[len(self.question):]]
         current = self.source_id
         previous = [p["call_id"] for p in self.past if "output" in p and p["call_id"].startswith(driver.CALL_ID)]
+        self.autonomous = self.allow_choice(previous)
         if self.autonomous and previous:
             self.snapshot = True
             self.source_id = previous[-1]

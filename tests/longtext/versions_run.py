@@ -105,10 +105,10 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
     path, old, new = files[name]
     alias,args,opts = invocation(name,"stable")
     opts["reuseDocuments"] = opts.pop("autoPreview")
-    if arm in ("version","fill"):
+    if arm in ("version","fill","hybrid"):
         field = next(k for k in ("path","file_path","uri") if k in args)
         opts["currentFile"] = dict(tool=TASKS[alias]["tool"], argument=field, args=args,
-                                   revision="study15-v1",fill=arm=="fill")
+                                   revision="study15-v1",fill=arm in ("fill","hybrid"))
     group = "mcp-picks-" + uuid4().hex
     past, answers, turns = [], [], []
     path.write_bytes(old)
@@ -137,6 +137,8 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
                                   afterReadMs=(round(1000*(run.finished-run.read_at)) if hasattr(run,"read_at") else 0)))
                 if hasattr(run,"hint"):
                     turns[-1]["hint"] = run.hint
+                if hasattr(run,"forced"):
+                    turns[-1]["forced"] = run.forced
                 answers.append(run.answer)
                 past = past+run.calls[len(past):]
         return dict(turns=turns,elapsed=elapsed(start),live=meter is not None)

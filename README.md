@@ -15,6 +15,24 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**[Study 17 · Require a fresh read after edits](docs/hybrid.md)**
+
+A controlled caller required an open on the first question and after
+a file change. On verified repeats, GPT-5.5 could reuse the result,
+read a field or reopen. With automatic page filling, **72/72** answers
+were correct and supported by current data. Against opening every
+time, this saved **29.78% of tokens**, **27.72% of usage-based cost**
+and **25.29% of question time**. Of 24 matched pairs, five reached
+30% on all three measures with six supported answers per pair.
+[See all 216 question results](docs/hybrid-tables.md).
+
+**Keep file reuse opt-in.** The [study caller](tests/longtext/hybrid_run.py)
+enforces the open. The v0.13.0 plugin supplies the version hint and
+missing preview content. Its defaults are unchanged.
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
 **[Study 16 · When GPT-5.5 chooses whether to reopen a file](docs/decisions.md)**
 
 Across 96 three-question dialogues, version hints with automatic
@@ -26,9 +44,6 @@ time overall. **Keep file reuse opt-in.** Require a new source
 receipt after edits when freshness matters. See the
 [per-question results](docs/decisions-tables.md).
 This study uses the unchanged v0.13.0 plugin.
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **Available since v0.13.0** · [Check a local file before a follow-up](#check-a-local-file-before-a-follow-up).
 In [48 three-question dialogues](docs/versions.md) a controlled caller
@@ -599,7 +614,9 @@ The plugin executes any actual source invocation normally. The
 the choice. In [the follow-up with model decisions](docs/decisions.md)
 GPT-5.5 sometimes ignored the instruction to reopen a changed file.
 If freshness matters, require a fresh source receipt after an edit
-before accepting the answer.
+before accepting the answer. [Study 17](docs/hybrid.md) shows how a
+[controlled caller](tests/longtext/hybrid_run.py) can enforce this rule.
+Installing the plugin alone leaves tool choice to the model.
 
 - Keep `fill` enabled (the default inside this opt-in). Setting it to
   `false` delegates missing fields to the model. This produced stale
@@ -834,7 +851,9 @@ the selector out of the initial request. The
 from changes in the selected delivery. The [document reuse study](docs/history.md)
 tests multiple questions in the same session. The [file version study](docs/versions.md)
 compares unchanged and edited documents. The [model decision study](docs/decisions.md)
-tracks when GPT-5.5 followed or ignored the file hints. Earlier studies measure the immediate
+tracks when GPT-5.5 followed or ignored the file hints. The
+[hybrid study](docs/hybrid.md) requires new extractions after changes
+and tests autonomous reuse on verified repeats. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.
