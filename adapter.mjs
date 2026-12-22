@@ -86,6 +86,13 @@ function restoreText(event, tools, compact, mark) {
   if (records.length === 1 && plainBlock(content[0])) mark?.(event, records[0].tool, captions.length, !!view)
 }
 
+export function selectedTool(info, tools, allowMissingSchema) {
+  const server = info?.options?.namespace
+  if (!server || typeof info.name !== "string") return
+  const tool = server + "." + info.name.replace(/[^a-zA-Z0-9_-]/g, "_")
+  if (tools.has(tool) && (Object.keys(info.output ?? {}).length || allowMissingSchema.has(tool))) return tool
+}
+
 export function createHook(options = {}, mark) {
   const tools = new Set(Array.isArray(options?.tools) ? options.tools.filter(t => typeof t === "string") : [])
   const allowMissingSchema = new Set(Array.isArray(options?.allowMissingSchema) ? options.allowMissingSchema : [])
@@ -95,12 +102,9 @@ export function createHook(options = {}, mark) {
     if (event.status !== "completed" || !event.result) return
     if (event.tool === "execute" && !event.codemode) return restoreText(event, tools, compact, mark)
     const { info, result } = event
-    const server = info?.options?.namespace
-    if (!server || typeof info.name !== "string" || event.tool !== info.id) return
-    const tool = server + "." + info.name.replace(/[^a-zA-Z0-9_-]/g, "_")
-    if (!tools.has(tool)) return
+    const tool = selectedTool(info, tools, allowMissingSchema)
+    if (!tool || event.tool !== info.id) return
     const hasSchema = info.output && Object.keys(info.output).length > 0
-    if (!hasSchema && !allowMissingSchema.has(tool)) return
     const plain = !hasSchema && event.codemode && typeof result.output === "string"
     if (!plain && (!result.output || typeof result.output !== "object")) return
     if (!Array.isArray(result.content) || !result.content.length) return

@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 34 trials using six stdio tools.
+Responses endpoint. Each supported version gets 36 trials using six stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 34/34 |
-| 2.5.1 | Pass | Pass | 34/34 |
-| 2.6.0 | Pass | Pass | 34/34 |
-| 2.6.6 | Pass | Pass | 34/34 |
+| 2.5.0 | Pass | Pass | 36/36 |
+| 2.5.1 | Pass | Pass | 36/36 |
+| 2.6.0 | Pass | Pass | 36/36 |
+| 2.6.6 | Pass | Pass | 36/36 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -46,6 +46,11 @@ The compatibility cases are separate from the
   identical results, the cold and slow cases stay inline. A fast step
   with 80% cached input offers a directory and allows a full read.
   [Study 8](feedback.md) separately uses measured usage on 2.6.6.
+- Two trials select an OCR line in the source call with `firstRead`.
+  The stdio fixture fails if the client-only option reaches the server.
+  Direct and Code Mode check the preview, caption, image and later full
+  read, with one source receipt. [Study 9](first.md) covers four real
+  MCP servers on 2.6.6.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -76,7 +81,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Twelve test methods cover the 34
+an unpacked plugin to test that copy. Thirteen test methods cover the 36
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

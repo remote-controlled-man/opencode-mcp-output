@@ -15,7 +15,16 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.7.0.** [Use source-step cache and latency feedback](#use-cache-and-latency-feedback)
+**New in v0.8.0.** [Select fields in the source call](#select-fields-in-the-source-call)
+with an optional `_mcpOutput` argument. In [64 local trials](docs/first.md)
+with four real MCP servers, first-call selection saved **14 of 46
+requests** and **29.28% of text tokens** versus one deferred batch.
+It used **18.55% fewer tokens** than inline delivery. Two large PDFs
+accounted for 92% of those savings. A script supplied the paths and
+checked the answers. Model accuracy, billed cost and remote latency
+remain unmeasured for this feature. It defaults to off.
+
+**Available since v0.7.0.** [Use source-step cache and latency feedback](#use-cache-and-latency-feedback)
 to decide whether to show a directory. In [eight tasks with four real
 MCP servers](docs/feedback.md), feedback and inline delivery each scored
 8/8. Feedback used 12.49% fewer tokens and cost 11.52% less, but took
@@ -90,7 +99,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.7.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.8.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -118,7 +127,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.7.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.8.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -234,6 +243,70 @@ reference. The original object is available to the running program.
 const r = await tools.reader.read_pdf_as_text({ file_path: "/path/to/file.pdf" })
 return { value: r.pages.slice(0, 1), warning: r.warning }
 ```
+
+### Select fields in the source call
+
+Use `firstRead` when the caller already knows the result shape and
+the desired fields vary by task. List the same exact tool under
+`tools`, `onDemand` and `firstRead`. This example assumes a server
+named `docs` with an `extract` tool that declares an output schema.
+
+```json
+{
+  "tools": ["docs.extract"],
+  "onDemand": ["docs.extract"],
+  "firstRead": ["docs.extract"]
+}
+```
+
+For example, to read the total and the fifth page, supply these
+arguments in Direct mode. Replace `file` with your server's real input.
+
+```json
+{
+  "file": "dispatch.pdf",
+  "_mcpOutput": [
+    { "path": "/total_pages" },
+    { "path": "/pages/4/text" }
+  ]
+}
+```
+
+In Code Mode return the whole result of one call. The program can
+still use the original object. This example requests pages 5 and 6.
+
+```js
+return await tools.docs.extract({
+  file: "dispatch.pdf",
+  _mcpOutput: [
+    { path: "/total_pages" },
+    { path: "/pages", start: 4, count: 2 }
+  ]
+})
+```
+
+The plugin removes `_mcpOutput` before calling the server. It puts
+the selections and their values in `preview` on the first directory.
+Keep the `ref` for a later read if the question changes. The normal
+[retention and reader limits](docs/on-demand.md) apply. This saves a
+model turn when the preview suffices. It still transfers the entire
+source result to OpenCode.
+
+- Select 1–16 JSON Pointers. For arrays, `start` and `count` go
+  together. Use zero-based indices. A missing field keeps the usual
+  inline result. Invalid argument shapes can fail client validation.
+- A supplied selection overrides `previewReads` and `autoRead` for
+  that call. The directory still needs to save 512 UTF-16 code units.
+  A nearly complete selection stays inline. Omit the parameter to use
+  the existing policy.
+- Enable this only for object inputs with a properties map and a free
+  `_mcpOutput` name. The plugin skips a declared name collision or a
+  separate Code Mode input schema. For servers without an output
+  schema, the usual `allowMissingSchema` opt-in is also required.
+  Use this argument only when it appears in the installed tool schema.
+- For fixed targets across all calls, [configure previews](#reduce-follow-up-requests)
+  to avoid repeating the paths. For a single large string, selecting
+  its whole field rarely helps. See the [paired study](docs/first.md).
 
 ### Choose by size
 
@@ -442,7 +515,8 @@ The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
 follow multiple Responses requests. The [autonomous study](docs/choice.md)
 also scores the final answer. The [size study](docs/scale.md) measures
 controlled page ranges. The [feedback study](docs/feedback.md) tests
-cache and latency signals across four servers. Earlier studies measure the immediate
+cache and latency signals across four servers. The [first-call study](docs/first.md)
+compares the same field selections at two different points. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

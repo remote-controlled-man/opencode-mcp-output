@@ -53,6 +53,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_feedback
           python3 -m tests.longtext.feedback > "$RUNNER_TEMP/feedback.md"
           diff -u docs/feedback-tables.md "$RUNNER_TEMP/feedback.md"
+          python3 -m unittest -v tests.longtext.test_first
+          python3 -m tests.longtext.first > "$RUNNER_TEMP/first.md"
+          diff -u docs/first-tables.md "$RUNNER_TEMP/first.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

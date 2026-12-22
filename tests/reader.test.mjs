@@ -8,19 +8,29 @@ const pages = [{ text: "开始".repeat(600) }, { text: "end" }]
 const value = { pages, full_text: pages.map(p => p.text).join("\n"), warning: "partial" }
 
 // Exercise the SDK hooks and registered tool through their public argument shapes.
-async function client(options = {}, history = []) {
+async function client(options = {}, history = [], schema = {}) {
   const hooks = {}
   let reader
   const hook = async (name, fn) => { hooks[name] = fn }
+  const received = []
+  const source = { id: "docs_extract", name: "extract", options: { namespace: "docs" },
+    input: { type: "object", properties: { file: { type: "string" } }, required: ["file"] },
+    output: { type: "object" },
+    execute: async args => {
+      received.push(args)
+      return { output: value, content: [{ type: "text", text: JSON.stringify(value) }] }
+    } }
+  Object.assign(source, schema)
   await setup({
     options: { tools: [tool], onDemand: [tool], ...options },
-    tool: { hook, transform: fn => fn({ get: () => undefined, add: t => { reader = t } }) },
+    tool: { hook, transform: fn => fn({ get: () => undefined, add: t => { reader = t },
+      list: () => [source], update: (id, change) => { if (id === source.id) change(source) } }) },
     session: { hook, context: async () => history },
   })
-  function record(data = value, id = "call") {
+  function record(data = value, id = "call", result, input) {
     const e = { ...scope, id, tool: "docs_extract", status: "completed",
-      info: { id: "docs_extract", name: "extract", options: { namespace: "docs" }, output: {type: "object"} },
-      result: { output: data, content: [{ type: "text", text: JSON.stringify(data) }] } }
+      info: source, input,
+      result: result ?? { output: data, content: [{ type: "text", text: JSON.stringify(data) }] } }
     hooks["execute.after"](e)
     const state = { ...e.result, status: "completed" }
     history.push({ type: "assistant", agent: scope.agent, content: [{ id, name: e.tool, type: "tool", state }] })
@@ -33,7 +43,8 @@ async function client(options = {}, history = []) {
     return { tools, results: messages.map(m => JSON.parse(m.content[0].result.value)) }
   }
   const read = async (args, who = scope) => JSON.parse((await reader.execute(args, who)).content)
-  return { history, record, request, read, reader }
+  const call = async (input, id) => record(value, id, await source.execute(input, scope), input)
+  return { history, record, request, read, reader, source, received, call }
 }
 
 test("the model sees a directory, the session keeps the complete value and a fresh reader can retrieve it", async () => {
@@ -325,4 +336,63 @@ test("a later slow step cannot change a prior directory or disable retrieval", a
   Object.assign(c.history[1], { time: { created: 1800, streamed: 5200 }, tokens: c.history[0].tokens })
   assert.deepEqual((await c.request()).results, [initial, data])
   assert.deepEqual(await c.read({ ref: initial.ref, path: "" }), data)
+})
+
+test("firstRead sends only server arguments and supplies the chosen fields before a reader turn", async () => {
+  const c = await client({ firstRead: [tool], compactFullText: [tool] })
+  assert.equal(c.source.input.properties._mcpOutput?.type, "array")
+  assert.deepEqual(c.source.input.required, ["file"])
+  const picks = [{ path: "/pages", start: 1, count: 1 }, { path: "/warning" }]
+  const state = await c.call({ file: "doc", _mcpOutput: picks })
+  assert.deepEqual(c.received, [{ file: "doc" }])
+  assert.equal(state.output, value)
+  const { results: [view] } = await c.request()
+  assert.deepEqual(view.preview, [{ ...picks[0], value: [pages[1]] }, { ...picks[1], value: "partial" }])
+  assert.deepEqual(await c.read({ref: view.ref, path: ""}), value)
+})
+
+test("per-call picks override defaults without affecting later calls or other sessions", async () => {
+  const c = await client({ firstRead: [tool], autoRead: { [tool]: {} },
+    previewReads: { [tool]: [{path: "/warning"}] } })
+  await c.call({ file: "a", _mcpOutput: [{path: "/pages/1/text"}] }, "a")
+  await c.call({ file: "b" }, "b")
+  await c.call({ file: "c", _mcpOutput: [{path: "/absent"}] }, "c")
+  const { results: [picked, normal, invalid] } = await c.request()
+  assert.deepEqual(picked.preview, [{path: "/pages/1/text", value: "end"}])
+  assert.deepEqual(normal, value)
+  assert.deepEqual(invalid, value)
+  await assert.rejects(c.read({ ref: picked.ref, path: "" }, { ...scope, sessionID: "two" }), /Unavailable/)
+})
+
+test("unselected tools, missing schema permission and an existing server property keep their inputs", async () => {
+  const conflict = {type: "object", properties: {_mcpOutput: {type: "string"}}}
+  for (const [opts, fields] of [
+    [{onDemand: []}, {}], [{tools: []}, {}], [{firstRead: ["other.foo"]}, {}],
+    [{}, {input: conflict}], [{}, {output: undefined}],
+    [{}, {options: {namespace: "docs", codemode: {input: conflict}}}],
+  ]) {
+    const c = await client({firstRead: [tool], ...opts}, [], fields)
+    await c.call({_mcpOutput: "native"})
+    assert.deepEqual(c.received, [{_mcpOutput: "native"}])
+  }
+  const allowed = await client({firstRead: [tool], allowMissingSchema: [tool]}, [], {output: undefined})
+  assert.equal(allowed.source.input.properties._mcpOutput.type, "array")
+})
+
+test("firstRead preserves existing tool metadata when its local key is occupied", async () => {
+  const metadata = { mcpOutputFirst: "in use", notice: "keep" }
+  const result = { output: value, metadata, content: [{type: "text", text: JSON.stringify(value)}] }
+  const c = await client({firstRead: [tool]}, [], {execute: async () => result})
+  const state = await c.call({ _mcpOutput: [{ path: "/warning" }] })
+  assert.equal(state.metadata.mcpOutputFirst, "in use")
+  assert.equal(state.metadata.notice, "keep")
+  assert.deepEqual((await c.request()).results, [value])
+})
+
+test("a foreign metadata array cannot select fields when the caller omitted firstRead arguments", async () => {
+  const metadata = { mcpOutputFirst: [{ path: "/warning" }] }
+  const result = { output: value, metadata, content: [{type: "text", text: JSON.stringify(value)}] }
+  const c = await client({firstRead: [tool]}, [], {execute: async () => result})
+  await c.call({ file: "doc" })
+  assert.deepEqual((await c.request()).results, [value])
 })

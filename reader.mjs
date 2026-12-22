@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { restoreFullText } from "./restore.mjs"
-import { createHook } from "./adapter.mjs"
+import { createHook, selectedTool } from "./adapter.mjs"
 
 const NAME = "mcp_output_read"
 const singleDescription = 'Read JSON Pointer ("" for all). For an array slice give zero-based start and count together. For chunk replies concatenate json in order, passing next as chunk until null.'
@@ -19,12 +19,39 @@ const selection = {
   properties: { path, start, count },
 }
 const maxSelections = 16
+const selections = { type: "array", items: selection, minItems: 1, maxItems: maxSelections }
 const batchInput = {
   ...singleInput,
   properties: {
     ...singleInput.properties,
-    path: { anyOf: [path, { type: "array", items: selection, minItems: 1, maxItems: maxSelections }] },
+    path: { anyOf: [path, selections] },
   },
+}
+
+const firstInput = {
+  ...selections,
+  description: "Optional result preview. Select JSON Pointers, e.g. /pages/4, or /pages with zero-based start and count. Omit for the usual result.",
+}
+
+function enableFirstRead(editor, enabled, exceptions) {
+  const allowed = new Set(Array.isArray(exceptions) ? exceptions : [])
+  for (const info of editor.list()) {
+    const name = selectedTool(info, enabled, allowed)
+    if (!name || info.options.codemode?.input) continue
+    editor.update(info.id, tool => {
+      const { input, execute } = tool
+      if (input?.type !== "object" || !input.properties || Object.hasOwn(input.properties, "_mcpOutput")) return
+      tool.input = { ...input, properties: { ...input.properties, _mcpOutput: firstInput } }
+      tool.execute = async (args, scope) => {
+        if (!Object.hasOwn(args, "_mcpOutput")) return execute(args, scope)
+        const { _mcpOutput, ...original } = args
+        const result = await execute(original, scope)
+        if (result.metadata?.mcpOutputFirst !== undefined) return result
+        const mcpOutputFirst = { tool: name, picks: _mcpOutput }
+        return { ...result, metadata: { ...result.metadata, mcpOutputFirst } }
+      }
+    })
+  }
 }
 
 function reference({ sessionID, agent }, id, tool, text) {
@@ -126,6 +153,8 @@ export async function setup(ctx) {
     await ctx.tool.hook("execute.after", createHook(ctx.options))
     return
   }
+  const first = new Set(Array.isArray(ctx.options.firstRead)
+    ? ctx.options.firstRead.filter(t => selected.has(t)) : [])
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -157,9 +186,13 @@ export async function setup(ctx) {
           const saved = JSON.parse(text)
           const data = mark.compact ? restoreFullText(saved) : saved
           if (!data || typeof data !== "object" || Object.hasOwn(data, "$mcpOutput")) continue
-          const view = directory(mark.ref, data, ctx.options.previewReads?.[mark.tool])
+          const source = part.name === "execute" ? metadata.toolCalls?.[0]?.metadata : metadata
+          const chosen = first.has(mark.tool) ? source?.mcpOutputFirst : undefined
+          if (chosen !== undefined && (chosen?.tool !== mark.tool || !Array.isArray(chosen.picks))) continue
+          const picks = chosen?.picks
+          const view = directory(mark.ref, data, picks ?? ctx.options.previewReads?.[mark.tool])
           if (text.length - view.length < 512) continue
-          if (!useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
+          if (picks === undefined && !useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
           rows.set(part.id, { ...mark, text, data, view })
         } catch {
           // Unknown or damaged records must not prevent a normal request.
@@ -170,6 +203,7 @@ export async function setup(ctx) {
   }
   await ctx.tool.transform(editor => {
     if (editor.get(NAME)) return
+    if (first.size) enableFirstRead(editor, first, ctx.options.allowMissingSchema)
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
         for (const row of (await records(scope)).values()) {

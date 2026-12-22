@@ -231,6 +231,38 @@ class Compatibility(unittest.TestCase):
                     self.assertEqual(len(seen), 2 if directory else 1)
                     self.assertEqual(seen[-1], data)
 
+    def test_first_read(self):
+        _, data, _ = fixture.sample("scan")
+        args = {"_mcpOutput": [{"path": "/lines/1/text"}]}
+        for mode in ("direct", "code"):
+            with self.subTest(mode=mode):
+                seen = []
+
+                def follow(body):
+                    replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                    if not replies:
+                        if mode == "direct":
+                            tool = next(t for t in body["tools"] if t["name"] == "scan_read")
+                            self.assertIn("_mcpOutput", tool["parameters"]["properties"])
+                        return
+                    seen.append(replies[-1])
+                    if len(replies) == 1:
+                        self.assertEqual(seen[0][0]["text"], "Review the first line")
+                        self.assertEqual([p["image_url"].split(",")[1] for p in seen[0]
+                                          if p["type"] == "input_image"], [fixture.BLUE])
+                        text, = [p["text"] for p in seen[0][1:] if p["type"] == "input_text"]
+                        view = driver.parse(text)
+                        self.assertEqual(view["preview"], [{"path": "/lines/1/text", "value": "终点"}])
+                        return {"ref": view["ref"], "path": ""}
+
+                commands = {"scan": [sys.executable, "-I", fixture.__file__, "scan", "{receipt}"]}
+                program = f"return await tools.scan.read({json.dumps(args)})" if mode == "code" else None
+                options = {key: ["scan.read"] for key in ("tools", "onDemand", "compactFullText", "firstRead")}
+                receipts, _ = driver.run(commands, [("scan", "read", args)], program, options, follow=follow)
+                self.assertEqual(receipts, ["read"])
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(driver.parse(seen[1]), data)
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

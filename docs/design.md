@@ -105,6 +105,26 @@ previous request shape without migrating session data. Context scans
 and restoration take time proportional to the history and data inspected.
 The [study](on-demand.md) covers the added requests and retention limits.
 
+### Selecting fields with the source
+
+The opt-in [first-call selector](first.md) uses OpenCode's tool editor.
+The plugin extends the local object input of an eligible MCP tool with
+an optional `_mcpOutput` array. Eligibility requires the configured
+name in `tools`, `onDemand` and `firstRead` plus normal output schema
+checks. The wrapper forwards the remaining arguments and original
+execution scope exactly once. It keeps the typed return value and
+stores the selections on the call's own `mcpOutputFirst` metadata.
+No other call shares this selection. Paths may be retained in history.
+
+For a single matching Code Mode return, the outer call reads the
+nested tool's metadata. Existing caption and file matching checks
+remain in effect. A projection or an ambiguous batch does not acquire
+a new reader reference. At context time the reader uses the requested
+selections in place of a fixed preview. An explicit choice bypasses
+the per-tool forecast, with the same length and reference checks as
+a configured preview. A failed pointer resolves to ordinary delivery.
+The reader continues to address the entire original result.
+
 ### Choosing a directory
 
 The optional [size policy](scale.md) runs after reconstructing the

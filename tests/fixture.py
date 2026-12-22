@@ -47,6 +47,8 @@ def serve(server, receipt):
             result = {"tools": [{"name": tool, "inputSchema": {"type": "object", "properties": {}},
                                  "outputSchema": schema, "description": "Return the sample."}]}
         elif req["method"] == "tools/call" and req["params"]["name"] == tool:
+            if "_mcpOutput" in req["params"].get("arguments", {}):
+                raise ValueError("Local selection leaked to MCP")
             result = {"structuredContent": value, "content": content, "isError": False}
             if server == "catalog" and called:
                 result["content"] = [{"type": "text", "text": "second call"},
