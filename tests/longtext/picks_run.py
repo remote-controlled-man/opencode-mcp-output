@@ -11,10 +11,10 @@ from .choice_run import INSTRUCTIONS, OUTPUT, Meter, elapsed
 from .demand import READER, wire
 from .feedback import TASKS
 from .feedback_run import normalize, prepare
-from .first import call_args, schedule
+from .first import PLANS, call_args, schedule
 from .first_run import execute, invocation as fixed
 from .measure import check
-from .picks import check_args
+from .picks import GUARDED, check_args
 from .usage import credential, metering, request
 
 
@@ -24,16 +24,19 @@ def invocation(name, plan):
         settings["stableReader"] = True
     if plan == "first":
         settings["firstRead"] = [TASKS[name]["tool"]]
+    elif plan == "guarded":
+        settings["guardedFirstRead"] = [TASKS[name]["tool"]]
     return args, settings
 
 
 def source_tool(name, plan, catalog):
     props = {}
-    if plan == "first":
+    if plan in ("first", "guarded"):
         reader, = [t for t in catalog if t["name"] == READER]
         array = reader["parameters"]["properties"]["path"]["anyOf"][1]
+        fallback = "the full result" if plan == "guarded" else "a directory"
         props["_mcpOutput"] = dict(array, description="Optional initial JSON Pointer selections. "
-                                   "Use start and count together for array slices. Omit for a directory.")
+                                   f"Use start and count together for array slices. Omit for {fallback}.")
     return {"type": "function", "name": "open_source", "strict": False,
             "description": f"Call {TASKS[name]['tool']} on the fixed input for this task.",
             "parameters": {"type": "object", "properties": props, "additionalProperties": False}}
@@ -142,6 +145,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--send", action="store_true", help="Paid, up to 72 requests and USD 8")
     parser.add_argument("--keychain", action="store_true")
+    parser.add_argument("--guarded", action="store_true", help="Study 11 with inline, first and guarded arms")
     args = parser.parse_args()
     if args.keychain and not args.send:
         parser.error("--keychain requires --send")
@@ -156,7 +160,7 @@ def main():
             print("Waiting for credential", flush=True)
             meter = Meter(ledger, credential(args.keychain), limit=72, budget=8)
             print("Starting paid run", flush=True)
-        for name, plan in schedule():
+        for name, plan in schedule(GUARDED if args.guarded else PLANS):
             row = trial(name, plan, meter)
             row["live"] = args.send
             print(wire([name + "." + plan, row]), file=fp, flush=True)

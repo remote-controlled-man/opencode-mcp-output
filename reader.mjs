@@ -33,7 +33,12 @@ const firstInput = {
   description: "Optional result preview. Select JSON Pointers, e.g. /pages/4, or /pages with zero-based start and count. Omit for the usual result.",
 }
 
-function enableFirstRead(editor, enabled, exceptions) {
+const guardedInput = {
+  ...selections,
+  description: "Optional JSON Pointer selections. Use start and count together for array slices. Omit for the full result.",
+}
+
+function enableFirstRead(editor, enabled, exceptions, guarded) {
   const allowed = new Set(Array.isArray(exceptions) ? exceptions : [])
   for (const info of editor.list()) {
     const name = selectedTool(info, enabled, allowed)
@@ -41,7 +46,7 @@ function enableFirstRead(editor, enabled, exceptions) {
     editor.update(info.id, tool => {
       const { input, execute } = tool
       if (input?.type !== "object" || !input.properties || Object.hasOwn(input.properties, "_mcpOutput")) return
-      tool.input = { ...input, properties: { ...input.properties, _mcpOutput: firstInput } }
+      tool.input = { ...input, properties: { ...input.properties, _mcpOutput: guarded.has(name) ? guardedInput : firstInput } }
       tool.execute = async (args, scope) => {
         if (!Object.hasOwn(args, "_mcpOutput")) return execute(args, scope)
         const { _mcpOutput, ...original } = args
@@ -58,31 +63,50 @@ function reference({ sessionID, agent }, id, tool, text) {
   return createHash("sha256").update(JSON.stringify([sessionID, agent, id, tool, text])).digest("base64url").slice(0, 16)
 }
 
-function pointer(value, path) {
-  if (path === "") return value
+class SelectionError extends Error {}
+
+function spelling(key) {
+  if (/^[A-Za-z][A-Za-z0-9_-]*$/.test(key)) return key.replaceAll(/[-_]/g, "").toLowerCase()
+}
+
+function pointer(value, path, guarded) {
+  if (path === "") return { value }
   if (typeof path !== "string" || !path.startsWith("/") || /~(?![01])/.test(path)) {
-    throw new Error("Invalid JSON Pointer")
+    throw new SelectionError("Invalid JSON Pointer")
   }
-  for (const token of path.slice(1).split("/")) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~")
-    if (!value || typeof value !== "object" || !Object.hasOwn(value, key) ||
+  const tokens = path.slice(1).split("/")
+  for (const [i, token] of tokens.entries()) {
+    if (!value || typeof value !== "object") throw new SelectionError("JSON Pointer not found")
+    let key = token.replaceAll("~1", "/").replaceAll("~0", "~")
+    if (guarded && !Object.hasOwn(value, key)) {
+      if (Array.isArray(value)) {
+        if (key === "-1" && value.length) tokens[i] = key = String(value.length - 1)
+      } else {
+        const target = spelling(key)
+        const matches = target && Object.keys(value).filter(k => spelling(k) === target)
+        if (matches?.length === 1) tokens[i] = key = matches[0]
+      }
+    }
+    if (!Object.hasOwn(value, key) ||
         (Array.isArray(value) && !/^(0|[1-9][0-9]*)$/.test(key))) {
-      throw new Error("JSON Pointer not found")
+      throw new SelectionError("JSON Pointer not found")
     }
     value = value[key]
   }
-  return value
+  const resolvedPath = "/" + tokens.join("/")
+  return resolvedPath === path ? { value } : { value, resolvedPath }
 }
 
-function select(data, {path, start, count}) {
-  const value = pointer(data, path)
-  if (start === undefined && count === undefined) return value
+function select(data, {path, start, count}, guarded) {
+  const item = pointer(data, path, guarded)
+  if (start === undefined && count === undefined) return item
+  const { value } = item
   if (!Array.isArray(value) || !Number.isSafeInteger(start) || start < 0 ||
-      !Number.isSafeInteger(count) || count < 1) throw new Error("Invalid array range")
-  return value.slice(start, start + count)
+      !Number.isSafeInteger(count) || count < 1) throw new SelectionError("Invalid array range")
+  return { ...item, value: value.slice(start, start + count) }
 }
 
-function selectBatch(data, { path, start, count }) {
+function selectBatch(data, { path, start, count }, guarded, allowPartial = false) {
   if (path.length < 1 || path.length > maxSelections || start !== undefined || count !== undefined) {
     throw new Error("Expected 1–16 selections with ranges inside each selection")
   }
@@ -90,8 +114,20 @@ function selectBatch(data, { path, start, count }) {
     if (typeof item?.path !== "string" || Object.keys(item).some(k => !Object.hasOwn(selection.properties, k))) {
       throw new Error("Invalid batch selection")
     }
-    return select(data, item)
+    try {
+      return select(data, item, guarded)
+    } catch (error) {
+      if (!guarded || !allowPartial || !(error instanceof SelectionError)) throw error
+      return { error: error.message }
+    }
   })
+}
+
+function read(data, args, batch, guarded) {
+  if (!batch || !Array.isArray(args.path)) return select(data, args, guarded).value
+  const items = selectBatch(data, args, guarded, true)
+  if (items.some(item => item.error)) return { $mcpOutput: "partial", items }
+  return items.map(item => item.value)
 }
 
 function encode(value, chunk, limit) {
@@ -105,12 +141,25 @@ function encode(value, chunk, limit) {
   return JSON.stringify({ $mcpOutput: "chunk", json, next })
 }
 
-function directory(ref, data, picks) {
+const metadataKeys = [
+  "width", "height", "line_count", "lineCount", "total_pages", "totalPages", "page_count", "pageCount",
+  "max_chars", "maxChars", "truncated", "is_truncated", "isTruncated", "has_more", "hasMore",
+]
+
+function directory(ref, data, picks, guarded) {
   const fields = Object.fromEntries(Object.entries(data).map(([k, v]) =>
     [k, Array.isArray(v) ? v.length : v === null ? "null" : typeof v]))
-  const preview = picks === undefined ? undefined : selectBatch(data, {path: picks})
-    .map((value, i) => ({ ...picks[i], value }))
-  return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning, preview })
+  const preview = picks === undefined ? undefined : selectBatch(data, {path: picks}, guarded)
+    .map((item, i) => ({ ...picks[i], ...item }))
+  const metadata = {}
+  if (guarded) {
+    for (const key of metadataKeys) {
+      if (!Object.hasOwn(data, key) || preview.some(q => (q.resolvedPath ?? q.path) === "/" + key)) continue
+      if (typeof data[key] === "boolean" || Number.isFinite(data[key])) metadata[key] = data[key]
+    }
+  }
+  return JSON.stringify({ $mcpOutput: NAME, ref, fields, warning: data.warning,
+    metadata: Object.keys(metadata).length ? metadata : undefined, preview })
 }
 
 function useDirectory(policy, text, data, view, limit, message) {
@@ -153,8 +202,9 @@ export async function setup(ctx) {
     await ctx.tool.hook("execute.after", createHook(ctx.options))
     return
   }
-  const first = new Set(Array.isArray(ctx.options.firstRead)
-    ? ctx.options.firstRead.filter(t => selected.has(t)) : [])
+  const configured = names => Array.isArray(names) ? names.filter(t => selected.has(t)) : []
+  const guarded = new Set(configured(ctx.options.guardedFirstRead))
+  const first = new Set([...configured(ctx.options.firstRead), ...guarded])
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -190,7 +240,9 @@ export async function setup(ctx) {
           const chosen = first.has(mark.tool) ? source?.mcpOutputFirst : undefined
           if (chosen !== undefined && (chosen?.tool !== mark.tool || !Array.isArray(chosen.picks))) continue
           const picks = chosen?.picks
-          const view = directory(mark.ref, data, picks ?? ctx.options.previewReads?.[mark.tool])
+          const protect = guarded.has(mark.tool)
+          if (protect && !picks) continue
+          const view = directory(mark.ref, data, picks ?? ctx.options.previewReads?.[mark.tool], protect)
           if (text.length - view.length < 512) continue
           if (picks === undefined && !useDirectory(ctx.options.autoRead?.[mark.tool], text, data, view, limit, message)) continue
           rows.set(part.id, { ...mark, text, data, view })
@@ -203,13 +255,12 @@ export async function setup(ctx) {
   }
   await ctx.tool.transform(editor => {
     if (editor.get(NAME)) return
-    if (first.size) enableFirstRead(editor, first, ctx.options.allowMissingSchema)
+    if (first.size) enableFirstRead(editor, first, ctx.options.allowMissingSchema, guarded)
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
         for (const row of (await records(scope)).values()) {
           if (row.ref !== args.ref) continue
-          const result = batch && Array.isArray(args.path)
-            ? selectBatch(row.data, args) : select(row.data, args)
+          const result = read(row.data, args, batch, guarded.has(row.tool))
           return { content: encode(result, args.chunk, limit) }
         }
         throw new Error("Unavailable result")

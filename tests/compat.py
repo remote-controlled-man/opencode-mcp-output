@@ -263,6 +263,45 @@ class Compatibility(unittest.TestCase):
                 self.assertEqual(len(seen), 2)
                 self.assertEqual(driver.parse(seen[1]), data)
 
+    def test_guarded_first_read(self):
+        _, data, _ = fixture.sample("scan")
+        for mode in ("direct", "code"):
+            for args in ({}, {"_mcpOutput": [{"path": "/lines/-1/text"}]}):
+                with self.subTest(mode=mode, args=args):
+                    seen = []
+
+                    def follow(body):
+                        replies = [p["output"] for p in body["input"] if p["type"].endswith("_call_output")]
+                        if not replies:
+                            return
+                        seen.append(replies[-1])
+                        if len(seen) == 1:
+                            self.assertEqual(seen[0][0]["text"], "Review the first line")
+                            images = [p["image_url"].split(",")[1] for p in seen[0] if p["type"] == "input_image"]
+                            self.assertEqual(images, [fixture.BLUE])
+                            view = driver.parse(next(p["text"] for p in seen[0][1:] if p["type"] == "input_text"))
+                            if not args:
+                                self.assertEqual(view, data)
+                                return
+                            self.assertEqual(view["metadata"], {"height": 1500, "line_count": 2})
+                            self.assertEqual(view["preview"], [{"path": "/lines/-1/text",
+                                             "resolvedPath": "/lines/1/text", "value": "终点"}])
+                            paths = ["/lineCount", "/lines/-1/text", "/missing"]
+                            return {"ref": view["ref"], "path": [{"path": p} for p in paths]}
+
+                    cmd = {"scan": [sys.executable, "-I", fixture.__file__, "scan", "{receipt}"]}
+                    program = f"return await tools.scan.read({json.dumps(args)})" if mode == "code" else None
+                    opts = {key: ["scan.read"] for key in ("tools", "onDemand", "guardedFirstRead")}
+                    receipts, _ = driver.run(cmd, [("scan", "read", args)], program,
+                                             dict(opts, batchRead=True), follow=follow)
+                    self.assertEqual(receipts, ["read"])
+                    self.assertEqual(len(seen), 2 if args else 1)
+                    if args:
+                        result = driver.parse(seen[1])
+                        self.assertEqual(result["$mcpOutput"], "partial")
+                        self.assertEqual([v["value"] for v in result["items"][:2]], [2, "终点"])
+                        self.assertEqual(result["items"][2], {"error": "JSON Pointer not found"})
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

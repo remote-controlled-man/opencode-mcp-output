@@ -396,3 +396,92 @@ test("a foreign metadata array cannot select fields when the caller omitted firs
   await c.call({ file: "doc" })
   assert.deepEqual((await c.request()).results, [value])
 })
+
+test("guardedFirstRead keeps the full source when no fields are requested, even with a configured preview", async () => {
+  const c = await client({ guardedFirstRead: [tool], previewReads: { [tool]: [{ path: "/warning" }] } })
+  await c.call({ file: "doc" })
+  assert.deepEqual(await c.request(), { results: [value], tools: {} })
+  assert.match(c.source.input.properties._mcpOutput.description, /omit.*full/i)
+  await c.call({ file: "doc", _mcpOutput: [{ path: "/warning" }] }, "selected")
+  assert.deepEqual(c.received, [{file: "doc"}, {file: "doc"}])
+  const {results: [inline, view]} = await c.request()
+  assert.deepEqual(inline, value)
+  assert.deepEqual(view.preview, [{path: "/warning", value: "partial"}])
+  assert.deepEqual(await c.read({ref: view.ref, path: ""}), value)
+})
+
+test("guarded previews distinguish total pages from returned counts and retain only known scalars", async () => {
+  const doc = { ...value, total_pages: 3, extracted_pages: [1, 2], truncated: true, max_chars: 3200,
+    width: 1200, height: 1500, line_count: 0, hasMore: false, page_count: { private: true }, id: 41 }
+  const c = await client({ guardedFirstRead: [tool], compactFullText: [tool] }, [], {
+    execute: async () => ({ output: doc, content: [{ type: "text", text: JSON.stringify(doc) }] })
+  })
+  await c.call({ _mcpOutput: [{ path: "/pages/1/text" }, { path: "/width" }] })
+  const {results: [view]} = await c.request()
+  assert.equal(view.fields.pages, 2)
+  assert.equal(view.warning, "partial")
+  assert.deepEqual(view.metadata, {total_pages: 3, truncated: true, max_chars: 3200,
+    height: 1500, line_count: 0, hasMore: false})
+  assert.equal(view.preview[1].value, 1200)
+  assert.deepEqual(await c.read({ref: view.ref, path: ""}), doc)
+})
+
+test("guarded selection repairs unique spelling differences and the last array index, never object keys named -1", async () => {
+  const doc = { ...value, total_pages: 3, "a/b": {"-1": "literal"}, page_id: 1, pageId: 2 }
+  const make = options => client(options, [], {
+    execute: async () => ({ output: doc, content: [{ type: "text", text: JSON.stringify(doc) }] })
+  })
+  const c = await make({ guardedFirstRead: [tool], batchRead: true })
+  const picks = [{path: "/totalPages"}, {path: "/PAGES/-1/Text"}, {path: "/a~1b/-1"}, {path: "/pageId"}]
+  await c.call({ _mcpOutput: picks })
+  const {results: [view]} = await c.request()
+  assert.deepEqual(view.preview, [
+    {path: "/totalPages", resolvedPath: "/total_pages", value: 3},
+    {path: "/PAGES/-1/Text", resolvedPath: "/pages/1/text", value: "end"},
+    {path: "/a~1b/-1", value: "literal"}, {path: "/pageId", value: 2},
+  ])
+  assert.equal(view.metadata, undefined)
+  assert.equal(await c.read({ref: view.ref, path: "/pages/-1/text"}), "end")
+  assert.deepEqual(await c.read({ref: view.ref, path: picks}), [3, "end", "literal", 2])
+  for (const path of ["/page-id", "/total", "/pages/-2", "/pages/02", "/toString", "/~2"]) {
+    await assert.rejects(c.read({ref: view.ref, path}))
+    await c.call({ _mcpOutput: [{path}] }, path)
+    assert.deepEqual((await c.request()).results.at(-1), doc)
+  }
+  const strict = await make({firstRead: [tool]})
+  await strict.call({ _mcpOutput: picks })
+  assert.deepEqual((await strict.request()).results, [doc])
+})
+
+test("a bad member of a guarded follow-up is reported without discarding other values", async () => {
+  const c = await client({guardedFirstRead: [tool], batchRead: true})
+  await c.call({ _mcpOutput: [{path: "/warning"}] })
+  const {results: [{ref}]} = await c.request()
+  const path = [{path: "/pages/-1/text"}, {path: "/nowhere"}, {path: "/warning"},
+    {path: "/warning", start: 1, count: 1}]
+  const result = await c.read({ref, path})
+  assert.deepEqual(result, {$mcpOutput: "partial", items: [
+    {value: "end", resolvedPath: "/pages/1/text"}, {error: "JSON Pointer not found"},
+    {value: "partial"}, {error: "Invalid array range"},
+  ]})
+  await assert.rejects(c.read({ref, path: [null]}))
+  await assert.rejects(c.read({ref, path}, {...scope, sessionID: "two"}))
+  assert.deepEqual(await c.read({ref, path: ""}), value)
+  await c.call({ _mcpOutput: path }, "mixed")
+  assert.deepEqual((await c.request()).results.at(-1), value)
+})
+
+test("guarded omission takes priority over firstRead and keeps compact inline data reversible", async () => {
+  const { restoreFullText } = await import("../restore.mjs")
+  const c = await client({firstRead: [tool], guardedFirstRead: [tool], compactFullText: [tool],
+    autoRead: { [tool]: {expectedFraction: 0, overheadBytes: 0} }})
+  await c.call({})
+  await c.call({ _mcpOutput: [{path: "/PAGES/-1/text"}] }, "selected")
+  const {results: [inline, view]} = await c.request()
+  assert.deepEqual(restoreFullText(inline), value)
+  assert.equal(view.preview[0].resolvedPath, "/pages/1/text")
+  assert.deepEqual(await c.read({ref: view.ref, path: ""}), value)
+  const other = await client({ guardedFirstRead: ["another.tool"], firstRead: [tool] })
+  await other.call({ _mcpOutput: [{path: "/pages/-1/text"}] })
+  assert.deepEqual((await other.request()).results, [value])
+})

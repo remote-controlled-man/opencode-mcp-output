@@ -146,7 +146,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
             if any(t.get("name") == name for t in body.get("tools", [])):
                 tool, payload, call_id = server.steps.pop(0)
         usage = None
-        if server.follow and server.prompt in json.dumps(body.get("input")) and "tools" in body:
+        # Preserve the original failure if OpenCode makes another request.
+        if server.failure is None and server.follow and server.prompt in json.dumps(body.get("input")) and "tools" in body:
             try:
                 args = server.follow(body)
                 usage = getattr(server.follow, 'usage', None)
@@ -163,6 +164,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
                     call_id = f"read_{server.requests}"
             except Exception as exc:
                 server.failure = exc
+                tool, payload = None, None
         self.reply("text/event-stream", response_events(MODEL, server.requests, tool, payload, call_id, usage))
 
 

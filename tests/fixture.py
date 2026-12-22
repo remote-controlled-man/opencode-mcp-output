@@ -15,7 +15,7 @@ def sample(server):
         return "extract", value, [json.dumps(value, ensure_ascii=False)]
     if server == "scan":
         lines = [{"text": "Line A. " * 80, "confidence": 1}, {"text": "终点"}]
-        value = {"lines": lines, "full_text": "\n".join(row["text"] for row in lines)}
+        value = {"height": 1500, "line_count": len(lines), "lines": lines, "full_text": "\n".join(row["text"] for row in lines)}
         return "read", value, ["Review the first line", BLUE, json.dumps(value)]
     if server == "diagram":
         source = 'graph "图"\n' * 40

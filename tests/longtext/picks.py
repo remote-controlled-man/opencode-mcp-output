@@ -12,6 +12,9 @@ from .records import read_records
 from .measure import check, normalized
 
 
+GUARDED = ("eager", "first", "guarded")
+
+
 def tail_cost(rows):
     """Gross usage on requests after a reader decision, including the eventual answer."""
     steps = [s for row in rows for s in row["steps"][2:]]
@@ -19,7 +22,7 @@ def tail_cost(rows):
 
 
 def check_args(plan, args):
-    check(isinstance(args, dict) and (not args or plan == "first" and set(args) == {"_mcpOutput"}),
+    check(isinstance(args, dict) and (not args or plan in ("first", "guarded") and set(args) == {"_mcpOutput"}),
           "Unexpected source arguments")
     if not args:
         return
@@ -31,41 +34,69 @@ def check_args(plan, args):
               "Invalid selection")
 
 
-def pick(doc, q):
+def spelling(key):
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", key):
+        return key.lower().replace("-", "").replace("_", "")
+
+
+def selected(doc, q, guarded=False):
     path = q["path"]
     if path and (not path.startswith("/") or re.search("~(?![01])", path)):
-        raise ValueError("Invalid pointer")
-    for token in path.split("/")[1:]:
+        raise ValueError("Invalid JSON Pointer")
+    parts = path.split("/")
+    for i, token in enumerate(parts[1:], 1):
         key = token.replace("~1", "/").replace("~0", "~")
+        if guarded and isinstance(doc, list) and doc and key == "-1":
+            parts[i] = key = str(len(doc) - 1)
+        if guarded and isinstance(doc, dict) and key not in doc and spelling(key):
+            matches = [name for name in doc if spelling(name) == spelling(key)]
+            if len(matches) == 1:
+                parts[i] = key = matches[0]
         if isinstance(doc, list) and re.fullmatch("0|[1-9][0-9]*", key) and int(key) < len(doc):
             doc = doc[int(key)]
         elif isinstance(doc, dict) and key in doc:
             doc = doc[key]
         else:
-            raise ValueError("Missing field")
+            raise ValueError("JSON Pointer not found")
     if "start" in q or "count" in q:
         start, count = q.get("start"), q.get("count")
         check(isinstance(doc, list) and type(start) is int and 0 <= start < 2**53
               and type(count) is int and 0 < count < 2**53, "Invalid array range")
         doc = doc[start:start+count]
-    return doc
+    resolved = "/".join(parts)
+    return {"value": doc} if path == resolved else {"resolvedPath": resolved, "value": doc}
 
 
-def route(text, args, original):
+def field_type(value):
+    if isinstance(value, list):
+        return len(value)
+    return {str: "string", int: "number", float: "number", bool: "boolean",
+            dict: "object", type(None): "null"}[type(value)]
+
+
+def route(text, args, original, guarded=False):
     view = parse(text)
     directory = view.get("$mcpOutput") == READER
     try:
-        preview = [dict(q, value=pick(original, q)) for q in args.get("_mcpOutput", [])]
+        preview = [dict(q, **selected(original, q, guarded)) for q in args.get("_mcpOutput", [])]
     except ValueError:
         check(not directory, "Invalid picks must stay inline")
         return "invalid"
     if not directory:
         return "inline"
-    fields = {k: len(v) if isinstance(v, list) else "string" if isinstance(v, str) else "number"
-              for k, v in original.items()}
+    fields = {k: field_type(v) for k, v in original.items()}
     expected = {"$mcpOutput": READER, "ref": view.get("ref"), "fields": fields}
     if "warning" in original:
         expected["warning"] = original["warning"]
+    if guarded:
+        check(preview, "Guarded omission must stay inline")
+        keys = {"width", "height", "line_count", "lineCount", "total_pages", "totalPages", "page_count", "pageCount",
+                "max_chars", "maxChars", "truncated", "is_truncated", "isTruncated", "has_more", "hasMore"}
+        visible = {q.get("resolvedPath", q["path"]) for q in preview}
+        meta = {k: v for k, v in original.items() if k in keys and "/" + k not in visible
+                and type(v) in (int, float, bool)}
+        if meta:
+            expected["metadata"] = meta
     if preview:
         expected["preview"] = preview
     check(view.get("ref") and normalized(view) == normalized(expected), "Directory or preview mismatch")
@@ -83,7 +114,23 @@ def same_inline(text, baseline):
     return normalized(current) == normalized(expected)
 
 
-def read_failed(step, original):
+def read_value(original, query, guarded):
+    if not isinstance(query["path"], list):
+        return selected(original, query, guarded)["value"]
+    items = []
+    for q in query["path"]:
+        try:
+            items.append(selected(original, q, guarded))
+        except ValueError as error:
+            if not guarded:
+                raise
+            items.append({"error": str(error)})
+    if any("error" in item for item in items):
+        return {"$mcpOutput": "partial", "items": items}
+    return [item["value"] for item in items]
+
+
+def read_failed(step, original, guarded=False):
     query = step["read"]
     result = parse(step["result"])
     if isinstance(query.get("path"), list):
@@ -92,12 +139,13 @@ def read_failed(step, original):
         check(isinstance(query.get("path"), str) and set(query) <= {"ref", "path", "start", "count"},
               "Unexpected read shape")
     if result == {"error": {"type": "unknown", "message": "JSON Pointer not found"}, "content": []}:
+        check(not guarded or not isinstance(query["path"], list), "Guarded batch must preserve valid items")
         paths = query["path"] if isinstance(query["path"], list) else [query]
         for item in paths:
             try:
-                pick(original, item)
+                selected(original, item, guarded)
             except ValueError as error:
-                if str(error) == "Missing field":
+                if str(error) == "JSON Pointer not found":
                     return True
                 raise
         raise ValueError("Rejected valid pointers")
@@ -120,7 +168,7 @@ def audit(plan, row, original, inline):
           and 0 < sum(s["ms"] for s in steps) <= row["ms"] + 2, "Invalid timing or status")
     args = steps[0]["args"]
     check_args(plan, args)
-    delivery = route(row["initial"], args, original)
+    delivery = route(row["initial"], args, original, plan == "guarded")
     if delivery in ("inline", "invalid"):
         check(same_inline(row["initial"], inline), "Changed inline result")
     else:
@@ -135,21 +183,20 @@ def audit(plan, row, original, inline):
         check(ref and ref == q.get("ref") and delivery in ("preview", "directory"), "Wrong reference")
         check(steps[-1]["ms"] - 1 <= row["afterReadMs"] <= row["ms"] - sum(s["ms"] for s in steps[:2]) + 2,
               "Invalid follow-up time")
-        if not read_failed(read, original):
-            path = q["path"]
-            value = [pick(original, item) for item in path] if isinstance(path, list) else pick(original, q)
+        if not read_failed(read, original, plan == "guarded"):
+            value = read_value(original, q, plan == "guarded")
             check(normalized(parse(read["result"])) == normalized(value), "Changed read result")
     else:
         check(row["afterReadMs"] == 0, "Unexplained follow-up time")
     return delivery
 
 
-def verify(data):
-    check(list(data) == [n + "." + p for n, p in schedule()], "Trial coverage or order")
+def verify(data, plans=PLANS):
+    check(list(data) == [n + "." + p for n, p in schedule(plans)], "Trial coverage or order")
     originals = read_records("feedback")
     inline = read_records("first")
     routes = {}
-    for name, plan in schedule():
+    for name, plan in schedule(plans):
         key = name + "." + plan
         original = originals[name + ".eager"]["source"]
         baseline = inline["forward." + name + ".eager"]["capture"]["calls"][1]["output"]
@@ -196,30 +243,37 @@ def detail(key, row, route_name):
     result = parse(row["steps"][1].get("result", "null"))
     if isinstance(result, dict) and "error" in result:
         read += " (failed)"
+    elif isinstance(result, dict) and result.get("$mcpOutput") == "partial":
+        read += " (partial)"
     return (f"| {key} | {path} | {route_name} | {read} | {'yes' if passed(key, row) else 'no'} | "
             f"{s['tokens']:,} | {s['cached']:,} | {s['usd']:.7f} | {s['wall']/1000:.3f} | "
             f"{tail['tokens']:,} | {tail['usd']:.7f} | {tail['wall']/1000:.3f} |")
 
 
-def common(data):
-    return [n for n in TASKS if all(n + "." + p in data and passed(n, data[n + "." + p]) for p in PLANS)]
+def common(data, plans=PLANS):
+    return [n for n in TASKS if all(n + "." + p in data and passed(n, data[n + "." + p]) for p in plans)]
 
 
-def render(data):
-    routes = verify(data)
-    print("# Autonomous first-call choices · measured results\n")
-    print("[Protocol](picks.md) · [Sanitized records](../evidence/picks.jsonl)\n")
+def render(data, plans=PLANS):
+    routes = verify(data, plans)
+    study = "guarded" if plans == GUARDED else "picks"
+    title = "Guarded first reads" if plans == GUARDED else "Autonomous first-call choices"
+    print(f"# {title} · measured results\n")
+    print(f"[Protocol]({study}.md) · [Sanitized records](../evidence/{study}.jsonl)\n")
     print("Hit rate is cached input divided by all input. USD uses reported token counts and standard "
           "prices. Seconds are sums except the median. Overall figures include failures. The exploratory "
           "shared subset includes only tasks solved by all three arms.\n")
+    if plans == GUARDED:
+        print("Calls count recorded responses. Transport attempts without usage are excluded from token "
+              "and cost totals. See the [interruption log](guarded.md#interrupted-requests) for the published run.\n")
     print("| Sample | Arm | Exact | Calls | Reads | Input | Cached | Hit | Output | Tokens | USD | API s | "
           "Wall s | Median s |")
     print("| --- | --- |" + " ---: |"*12)
     for label, names in (("All", TASKS), ("Original six", list(TASKS)[:6]),
-                         ("Large PDFs", list(TASKS)[6:]), ("Shared", common(data))):
+                         ("Large PDFs", list(TASKS)[6:]), ("Shared", common(data, plans))):
         if not names:
             continue
-        for plan in PLANS:
+        for plan in plans:
             keys = [n + "." + plan for n in names]
             print(f"| {label} | {plan} " + summary({k: data[k] for k in keys}))
     print("\n## Selections and follow-ups\n")
@@ -242,4 +296,6 @@ def render(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("records", nargs="?")
-    render(read_records("picks", path=parser.parse_args().records))
+    parser.add_argument("--guarded", action="store_true")
+    args = parser.parse_args()
+    render(read_records("guarded" if args.guarded else "picks", path=args.records), GUARDED if args.guarded else PLANS)

@@ -15,13 +15,20 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**Keep first-call selection opt-in.** In [eight tasks with GPT-5.5](docs/picks.md),
-inline delivery scored **8/8**. Letting the model choose fields on the
-first call scored **6/8**, used 12.20% fewer tokens and cost 24.89%
-less at measured cache rates, but took 9.60% longer. The model chose
-fields on three tasks and solved all three. On two others it answered
-from a directory without reading the missing facts. Two large PDFs
-drove the savings. See [per-task usage and follow-ups](docs/picks-tables.md).
+**New in v0.9.0** · [Keep the full result when no fields are selected](#keep-the-full-result-when-no-fields-are-selected).
+In [eight tasks with GPT-5.5](docs/guarded.md), `guardedFirstRead` and
+inline delivery both scored **8/8**. The guarded option used **17.05%
+fewer tokens**, cost **25.12% less** on reported usage and finished
+**25.90% sooner** in aggregate. Only the 48-page PDF improved on all
+three measures individually. Without the two large PDFs, tokens and
+cost rose. Seven interrupted attempts lack usage and timing varied.
+Keep the option off by default. See the [measurements](docs/guarded-tables.md)
+and [interruption log](docs/guarded.md#interrupted-requests).
+
+The original `firstRead` scored 7/8 in this run, after
+[6/8 in Study 10](docs/picks.md). It was slightly cheaper overall
+than the guarded option this time, with more cached input and one
+wrong answer.
 
 **Available since v0.8.0.** [Select fields in the source call](#select-fields-in-the-source-call)
 with an optional `_mcpOutput` argument. With paths supplied by a
@@ -104,7 +111,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.8.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.9.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -132,7 +139,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.8.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.9.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -316,6 +323,50 @@ source result to OpenCode.
   omitted, `onDemand` can still deliver a directory. Do not assume
   the model will read missing fields before answering.
 
+### Keep the full result when no fields are selected
+
+With **v0.9.0**, use `guardedFirstRead` in place of `firstRead` to
+change the fallback for specific tools. For a schema-declaring
+`docs.extract` tool, set the plugin's `options` as follows.
+
+```json
+{
+  "tools": ["docs.extract"],
+  "onDemand": ["docs.extract"],
+  "guardedFirstRead": ["docs.extract"],
+  "batchRead": true
+}
+```
+
+Use the same Direct or Code Mode arguments as above. This mode wins
+if a tool appears in both lists. Remove the option to restore the
+previous policy.
+
+- **Omission.** Without `_mcpOutput` the entire retained result stays
+  inline even with `autoRead` or `previewReads`. Existing reversible
+  compression, host truncation and context limits still apply.
+- **Metadata.** A preview keeps the warning and shows available numeric
+  or boolean metadata such as `total_pages`, `height`, `line_count`
+  and `truncated` unless already selected. Check `metadata.total_pages`
+  for the document total. `fields.pages` counts returned pages.
+- **Corrections.** Exact keys win. A unique match ignoring ASCII case,
+  hyphens and underscores can resolve `/totalPages` to `/total_pages`.
+  On a nonempty array `/pages/-1/text` selects the last page's text.
+  Check the preview's `resolvedPath` for corrections. An ambiguous
+  or missing field keeps the initial result inline. A valid but
+  irrelevant page still needs a follow-up.
+- **Follow-ups.** With `batchRead`, a field or range error returns
+  `{"$mcpOutput":"partial","items":[{"value":3},{"error":"JSON Pointer not found"}]}`
+  for a batch such as `[{"path":"/total_pages"},{"path":"/absent"}]`
+  on a PDF with `total_pages: 3`. Corrected items also report
+  `resolvedPath`. Check each item. Successful batches still give
+  an array of values. Read `path: ""` with the same `ref` to recover the
+  original JSON while it remains available.
+
+See the [exact matching rules](docs/design.md#handling-omitted-and-imperfect-selections)
+and the [four-server study](docs/guarded.md) before enabling this
+for a tool. It is off by default.
+
 ### Choose by size
 
 Use `autoRead` when a tool returns documents of very different sizes.
@@ -416,8 +467,10 @@ tested previews and batches separately. All require an enabled
 - **Known after inspection** · `batchRead` accepts an array of 1–16
   selections for one reference. For example, read the list of extracted
   page numbers and the second returned page together. Values come back in
-  order. Invalid selections fail the entire call. Put ranges inside the
-  selections. Chunking applies to the whole response.
+  order. Invalid selections normally fail the entire call.
+  [Guarded tools](#keep-the-full-result-when-no-fields-are-selected)
+  can return partial results. Put ranges inside the selections.
+  Chunking applies to the whole response.
 - **Long repeated prompts** · `stableReader` keeps the same tool visible
   from the first request when OpenCode makes it available. It adds input
   even when no read follows. It cannot force a cache hit or grant access
@@ -526,7 +579,8 @@ controlled page ranges. The [feedback study](docs/feedback.md) tests
 cache and latency signals across four servers. The [first-call study](docs/first.md)
 compares the same field selections at two different points. The
 [GPT-5.5 follow-up](docs/picks.md) measures autonomous choices, cache
-hits, read failures and final answers. Earlier studies measure the immediate
+hits, read failures and final answers. The [guarded comparison](docs/guarded.md)
+tests the fallback, metadata and field corrections. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

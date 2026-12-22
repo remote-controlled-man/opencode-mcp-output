@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 36 trials using six stdio tools.
+Responses endpoint. Each supported version gets 40 trials using six stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 36/36 |
-| 2.5.1 | Pass | Pass | 36/36 |
-| 2.6.0 | Pass | Pass | 36/36 |
-| 2.6.6 | Pass | Pass | 36/36 |
+| 2.5.0 | Pass | Pass | 40/40 |
+| 2.5.1 | Pass | Pass | 40/40 |
+| 2.6.0 | Pass | Pass | 40/40 |
+| 2.6.6 | Pass | Pass | 40/40 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -51,6 +51,11 @@ The compatibility cases are separate from the
   Direct and Code Mode check the preview, caption, image and later full
   read, with one source receipt. [Study 9](first.md) covers four real
   MCP servers on 2.6.6.
+- Four trials cover [guarded selection](guarded.md) in Direct and Code
+  Mode. Omitting the selector keeps the entire JSON. A last-line
+  selection returns the resolved index and scan metadata. A mixed
+  batch preserves both valid values and reports the missing field.
+  Both paths check caption, PNG and a single source call.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -81,7 +86,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Thirteen test methods cover the 36
+an unpacked plugin to test that copy. Fourteen test methods cover the 40
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

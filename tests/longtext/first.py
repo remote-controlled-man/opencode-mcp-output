@@ -18,8 +18,8 @@ PLANS = ("eager", "deferred", "first")
 ARMS = (*PLANS, "stable")
 
 
-def schedule():
-    orders = [*permutations(PLANS), PLANS, tuple(reversed(PLANS))]
+def schedule(plans=PLANS):
+    orders = [*permutations(plans), plans, tuple(reversed(plans))]
     for name, order in zip(TASKS, orders, strict=True):
         for plan in order:
             yield name, plan

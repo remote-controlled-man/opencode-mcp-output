@@ -110,9 +110,9 @@ The [study](on-demand.md) covers the added requests and retention limits.
 The opt-in [first-call selector](first.md) uses OpenCode's tool editor.
 The plugin extends the local object input of an eligible MCP tool with
 an optional `_mcpOutput` array. Eligibility requires the configured
-name in `tools`, `onDemand` and `firstRead` plus normal output schema
-checks. The wrapper forwards the remaining arguments and original
-execution scope exactly once. It keeps the typed return value and
+name in `tools`, `onDemand` and either `firstRead` or `guardedFirstRead`,
+plus the usual output schema checks. The wrapper forwards the remaining
+arguments and original execution scope exactly once. It keeps the typed return value and
 stores the selections on the call's own `mcpOutputFirst` metadata.
 No other call shares this selection. Paths may be retained in history.
 
@@ -124,6 +124,35 @@ selections in place of a fixed preview. An explicit choice bypasses
 the per-tool forecast, with the same length and reference checks as
 a configured preview. A failed pointer resolves to ordinary delivery.
 The reader continues to address the entire original result.
+
+### Handling omitted and imperfect selections
+
+[`guardedFirstRead`](guarded.md) takes precedence for a tool listed in
+both modes. Without a per-call selector the complete retained block
+stays inline, even with a forecast or a configured preview. If there
+is a selection, the directory includes known numeric and boolean
+metadata that the preview does not already show. A returned array's
+length never substitutes for a document's total page count. The
+existing warning stays visible. Eligible top-level names are
+`width`, `height`, `line_count`, `total_pages`, `page_count`, `max_chars`,
+`truncated`, `is_truncated`, `has_more` and their lower camel case forms.
+The 512 UTF-16 code unit savings test includes the metadata and any
+corrected paths.
+
+Exact keys take priority at each level. For a missing object key the
+reader compares names matching `[A-Za-z][A-Za-z0-9_-]*` after removing
+underscores and hyphens and folding case. Only a single match is
+accepted. On a nonempty array only `-1` has a special meaning, the last
+element. A preview records the requested `path` and a `resolvedPath`
+when they differ. There is no semantic matching. An unresolved initial
+selection keeps the whole block inline. A bad single read still fails.
+
+For a well-formed follow-up batch, a pointer or range error changes the
+response to `{"$mcpOutput":"partial","items":[...]}`. Each item carries
+either `value` and an optional `resolvedPath`, or `error`, in input order.
+Malformed batches still fail. Successful batches retain the ordinary
+array format. Both forms use the same byte limit and chunk protocol.
+Tools outside the guarded list retain strict pointer semantics.
 
 ### Choosing a directory
 
@@ -154,7 +183,7 @@ messages do not supply measurements for earlier references.
 A preview and a batch use the same pointer and range evaluator on the
 recovered original. One preview travels with the directory every time it
 is shown. The net length gate includes the preview. A batch uses one
-reader call on one reference. It returns an ordered array, with the
+reader call on one reference. On success it returns an ordered array, with the
 existing chunk protocol applied after serialization. The 16-selection
 limit bounds the number of selections. Repeated or overlapping paths
 can still multiply the size of the result.

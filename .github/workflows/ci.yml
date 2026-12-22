@@ -59,6 +59,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_picks
           python3 -m tests.longtext.picks > "$RUNNER_TEMP/picks.md"
           diff -u docs/picks-tables.md "$RUNNER_TEMP/picks.md"
+          python3 -m unittest -v tests.longtext.test_guarded
+          python3 -m tests.longtext.picks --guarded > "$RUNNER_TEMP/guarded.md"
+          diff -u docs/guarded-tables.md "$RUNNER_TEMP/guarded.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

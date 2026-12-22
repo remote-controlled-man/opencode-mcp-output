@@ -3,6 +3,9 @@
 [Plugin configuration](../README.md#select-fields-in-the-source-call) ·
 [Runner](../tests/longtext/picks_run.py) · [Offline checks](../tests/longtext/picks.py)
 
+[Study 11](guarded.md) repeats the inline and first-call arms and adds
+a policy for missing selectors, metadata and recoverable field errors.
+
 ## Decision
 
 **Keep `firstRead` opt-in.** GPT-5.5 chose fields up front on three
