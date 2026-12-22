@@ -31,11 +31,18 @@ def sample(server):
     return "legend", {"units": "km", "levels": [1, 5]}, [BLUE, "海拔", RED, "scale"]
 
 
-def serve(server, receipt):
+def serve(server, receipt, volume=None):
     """Separate stdio tools with different contracts and content order."""
     tool, value, parts = sample(server)
     content = [{"type": "image", "mimeType": "image/png", "data": item} if item in (BLUE, RED)
                else {"type": "text", "text": item} for item in parts]
+    inputs = {}
+    if volume is not None:
+        if server!="volume":
+            raise ValueError("Only the volume fixture accepts a file")
+        inputs["file"] = {"type":"string"}
+        value = json.loads(volume.read_text())
+        content = [{"type":"text","text":json.dumps(value)}]
     if server == "maps":
         content.insert(1, {"type": "text", "text": json.dumps(value, sort_keys=True, indent=2)})
     schema = {"type": "object", "properties": {key: {} for key in value}, "required": list(value)}
@@ -48,9 +55,11 @@ def serve(server, receipt):
             result = {"protocolVersion": req["params"]["protocolVersion"], "capabilities": {"tools": {}},
                       "serverInfo": {"name": server, "version": "1.0.0"}}
         elif req["method"] == "tools/list":
-            result = {"tools": [{"name": tool, "inputSchema": {"type": "object", "properties": {}},
+            result = {"tools": [{"name": tool, "inputSchema": {"type": "object", "properties": inputs},
                                  "outputSchema": schema, "description": "Return the sample."}]}
         elif req["method"] == "tools/call" and req["params"]["name"] == tool:
+            if volume is not None and req["params"].get("arguments")!={"file":str(volume)}:
+                raise ValueError("Wrong file arguments")
             if "_mcpOutput" in req["params"].get("arguments", {}):
                 raise ValueError("Local selection leaked to MCP")
             result = {"structuredContent": value, "content": content, "isError": False}
@@ -68,4 +77,4 @@ def serve(server, receipt):
 
 
 if __name__ == "__main__":
-    serve(sys.argv[1], Path(sys.argv[2]))
+    serve(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv)>3 else None)

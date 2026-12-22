@@ -16,6 +16,7 @@ return-shape change would affect existing programs and retained metadata.
 | R5. Expose selected fields without losing the original in an intact session. | [Reader tests](../tests/reader.test.mjs) cover scope, paging and invalid requests. Both CLI routes retrieve the original after previews and a batch. |
 | R6. Keep the reader definition stable with cache-aware previews. | [Direct and Code Mode](../tests/compat.py) vary the source hit fraction, compare the catalog on each request and recover the original after a preview. |
 | R7. Reuse only visible content of a matching document. | [Reader tests](../tests/reader.test.mjs) invalidate changed or missing copies. [Same-path controls](../tests/longtext/history_change.py) change each fixture in place. |
+| R8. Suggest skipping only a verified local repeat and fill a missing small target. | [Reader tests](../tests/reader.test.mjs) cover scope, replacement and size limits. [CLI trials](../tests/compat.py) verify actual source receipts. |
 
 ## Contract
 
@@ -242,7 +243,8 @@ files and tools with side effects.
 The [context hook](../reader.mjs) builds a fresh index for each
 outgoing request. It checks the retained session, agent, call ID and
 text before considering a candidate. The ordinary 512 UTF-16 code
-unit minimum for marking a result still applies. Multiple tool parts
+unit minimum for marking a result has one exception for a verified
+[current file](#file-version-checks). Multiple tool parts
 in the source message, truncation and the automatic warning flags
 exclude the result. After restoring compact text the plugin computes
 SHA-256 over the exact tool name and complete parsed JSON with object
@@ -274,6 +276,86 @@ The active session must still retain the current result for a full
 read. Host storage and provider prompt caching remain independent.
 Fingerprinting and restoring large results require local CPU and
 memory on every reconstruction. See [Study 14](history.md).
+
+### File version checks
+
+The optional [file observer](../file.mjs) handles one operator-selected
+binding. Its tool must already be eligible for document reuse. The
+configuration names the exact tool, argument containing the path,
+full input object and a nonempty revision label for the extractor
+and its environment. Paths are restricted to absolute local paths
+and canonical file URLs. A model argument cannot select a path for
+the observer. The configured path, before and after resolving links,
+must match exactly.
+
+```mermaid
+flowchart TD
+    A[Explicit file question] --> B{Matching visible source?}
+    B -->|No| R[Request a fresh call]
+    B -->|Yes| C{Version still matches?}
+    C -->|No| R
+    C -->|Yes| D{Whole result, covered target or fill disabled?}
+    D -->|Yes| H[Suggest reuse]
+    D -->|No| E{One valid target within both limits?}
+    E -->|No| R
+    E -->|Yes| F[Add value to outgoing tool preview]
+    F --> H
+    R --> G[Caller decides whether to invoke the source]
+    H --> G
+```
+
+1. The tool transform wraps a single matching source. For matching
+   arguments only, it checks the configured file immediately before and
+   after the original execution. The original invocation always runs.
+   The observer compares device, inode, size, nanosecond change and
+   modification times. It hashes the binding, these fields and all
+   bytes using SHA-256. Reads use a descriptor opened with
+   `O_NOFOLLOW` and `O_NONBLOCK`, with path and descriptor checks
+   repeated around the read. An unsupported check, a non-regular
+   file, a file above 64 MiB or an I/O failure yields no version.
+2. When both digests agree, retain the version in the source's
+   `mcpOutputVersion` metadata. Direct uses the source record. Code
+   Mode uses the single nested record already linked to the outer
+   JSON. Keep small verified results eligible for marking. This
+   permits a short result to avoid an expensive repeated extraction.
+3. On a user turn starting with the literal `Current file: `, consider
+   the latest non-reader tool. Require its intact result in the active
+   session, agent and outgoing request, the tool entry (outer
+   `execute` for Code Mode) and the reader. An existing notice is
+   insufficient. Recompute the version at request construction.
+4. A complete inline view covers all paths. For a preview with
+   `fill` enabled, resolve a single numbered page or explicit JSON
+   Pointer using the automatic preview rules. Count earlier visible
+   whole results and complete single-path reads. If the selection
+   is new, extend the tool preview for this request only. Both
+   previews and their wrapper together must fit the reader limit
+   and one quarter of the retained text in UTF-8 bytes. No model
+   request or tool execution is needed to select the value.
+5. Only a successful check adds the fixed unchanged-file instruction
+   to the outgoing user prompt. Otherwise the active rule requests
+   a fresh call. A disabled rule or unavailable hook can simply leave
+   the request alone. A caller should require a fresh result in the
+   absence of a positive signal. No document text is promoted into
+   user instructions. The retained result, reader and tool schemas
+   stay intact.
+
+The [study caller](../tests/longtext/versions_run.py) compares the
+exact fixed question and plugin suffix and requires the earlier
+source in its input. It schedules the source only when needed.
+This comparison works with controlled prompts. Never treat arbitrary
+user text as authorization to skip a source. Ordinary OpenCode models
+can reopen a file even with the hint or ignore a refresh request.
+
+**Trust and time limits.** Configuring a path explicitly allows local
+file reads, including before the parser runs. Use trusted directories,
+stable access rights and a deterministic read-only parser. A digest
+cannot capture dependencies on a network, another file, dynamic
+configuration or credentials. Update the revision label when any
+relevant external state changes. The checks do not lock a file,
+authenticate the host or guarantee freshness after the verification
+instant. A concurrent writer including a swap during extraction is
+outside the contract. Use fresh reads with a consistent snapshot for
+that workload. See [Study 15](versions.md) for the measured scope.
 
 ### Choosing a directory
 

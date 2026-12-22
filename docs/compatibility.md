@@ -1,17 +1,17 @@
 # OpenCode compatibility
 
 The supported test matrix runs the real CLI with a local, scripted
-Responses endpoint. Each supported version gets 54 trials using seven stdio tools.
+Responses endpoint. Each supported version gets 60 trials using seven stdio tools.
 The CLI starts in a fresh working directory with temporary config and
 storage. No model credentials are needed.
 
 | OpenCode CLI | Direct | Code Mode | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | 2.4.6 | Pass | Missing captions and batch labels | 9/12 on plugin v0.1.0, unsupported |
-| 2.5.0 | Pass | Pass | 54/54 |
-| 2.5.1 | Pass | Pass | 54/54 |
-| 2.6.0 | Pass | Pass | 54/54 |
-| 2.6.6 | Pass | Pass | 54/54 |
+| 2.5.0 | Pass | Pass | 60/60 |
+| 2.5.1 | Pass | Pass | 60/60 |
+| 2.6.0 | Pass | Pass | 60/60 |
+| 2.6.6 | Pass | Pass | 60/60 |
 
 [CI](../.github/workflows/ci.yml) tests the four passing versions on Linux
 using a freshly unpacked npm package. The tests check that the intended
@@ -69,6 +69,13 @@ The compatibility cases are separate from the
   and a read of another page, both the next source and its repetition
   must reference the visible read. The latest reference retrieves
   the entire document. Each launch must produce a fresh source receipt.
+- Six additional launches check [file versions](versions.md) on both
+  routes with a local nine-page fixture. The caller requires a receipt
+  for the first page, skips a call only when it gets the plugin hint
+  and verifies that the second preview contains both requested pages.
+  After a same-path edit the third question must produce a receipt
+  and the changed text. The eight-page size fallback is checked in
+  the reader unit tests.
 - `npm test` separately checks the hook, decoder and package contents. No remote
   server or OpenCode installation is required for those tests.
 
@@ -99,7 +106,7 @@ npm run test:compat
 
 Change the version before installation to repeat another row. The suite
 uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
-an unpacked plugin to test that copy. Sixteen test methods cover the 54
+an unpacked plugin to test that copy. Seventeen test methods cover the 60
 client trials. A missing call receipt, wrong program, missing output,
 nonzero exit or timeout fails the test.
 

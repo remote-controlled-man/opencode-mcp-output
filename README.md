@@ -15,7 +15,20 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
-**New in v0.12.0** · [Reuse a document across questions](#reuse-a-document-across-questions).
+**New in v0.13.0** · [Check a local file before a follow-up](#check-a-local-file-before-a-follow-up).
+In [48 three-question dialogues](docs/versions.md) a controlled caller
+used the plugin's file check to skip 24 of 48 source calls. Including
+missing pages preserved **48/48** answers and used **30.02% fewer
+tokens**, **25.51% less usage-based cost** and **22.07% less time**
+than refreshing on every question. Checking versions alone scored
+**44/48**, including two answers from the old PDF. Keep this opt-in
+for pinned, read-only local files. An ordinary model may ignore the
+hint. See the [full tables](docs/versions-tables.md).
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
+**Available since v0.12.0** · [Reuse a document across questions](#reuse-a-document-across-questions).
 In [48 three-question dialogues on four MCP servers](docs/history.md),
 refreshing the source and reusing visible content matched stable previews
 at **36/36**. It used **5.27% fewer tokens**, cost **8.24% less** on
@@ -23,9 +36,6 @@ reported usage and took **2.62% less time** in aggregate. Only four
 of twelve paired dialogues improved on all three. Using only the first
 snapshot was faster but missed two PDF answers.
 Keep reuse opt-in. See [the measured comparisons](docs/history-tables.md).
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **Available since v0.11.0** · [Keep the reader stable and use source cache hits](#keep-the-reader-stable-and-use-source-cache-hits).
 In [three GPT-5.5 rounds on four MCP servers](docs/stability.md),
@@ -145,7 +155,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.12.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.13.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -173,7 +183,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.12.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.13.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -529,6 +539,64 @@ See [the matching rules](docs/design.md#document-reuse) and
 and select `autoPreview` with `stableReader` to restore the stable
 preview control. Leaving only `onDemand` enables ordinary directories.
 
+### Check a local file before a follow-up
+
+Use `currentFile` for one trusted, read-only extractor on a fixed
+local document. Configure this in a trusted project only. This
+authorizes the plugin itself to read the named file to compute a
+version digest. Use its canonical absolute path. Match the exact
+arguments used by the tool, including optional arguments.
+
+```json
+{
+  "tools": ["reader.read_pdf_as_text"],
+  "allowMissingSchema": ["reader.read_pdf_as_text"],
+  "deduplicate": ["reader.read_pdf_as_text"],
+  "compactFullText": ["reader.read_pdf_as_text"],
+  "onDemand": ["reader.read_pdf_as_text"],
+  "reuseDocuments": ["reader.read_pdf_as_text"],
+  "currentFile": {
+    "tool": "reader.read_pdf_as_text",
+    "argument": "file_path",
+    "args": {"file_path": "/work/reports/depot.pdf"},
+    "revision": "pdf-reader-1",
+    "fill": true
+  }
+}
+```
+
+Replace the path and use your own revision label. Start with a
+normal call that returns the whole document. In the same session
+use the literal prefix `Current file: ` followed by one question.
+
+> Use reader.read_pdf_as_text on /work/reports/depot.pdf and give the lot on page 7.
+>
+> Current file: give the lot on page 11.
+>
+> Current file: give the sensor tag on page 7.
+
+With an unchanged file the plugin tells the model it can use the
+latest result. If the original preview did not show the requested
+page, the plugin can include it in that tool result for this request.
+A literal field request such as ``Current file: give JSON Pointer `/pages/10` ``
+also works. The reader can still return the full JSON using the same
+reference. A changed file, unknown version or unsuitable preview
+calls for reopening. **The model decides whether to follow the hint.**
+The plugin executes any actual source invocation normally. The
+[experiment](docs/versions.md) used a controlled caller to enforce
+the choice. Check the source directly when freshness is critical.
+
+- Keep `fill` enabled (the default inside this opt-in). Setting it to
+  `false` delegates missing fields to the model. This produced stale
+  or missing PDF answers in the experiment.
+- Use only regular, stable local files up to 64 MiB. Symlinks,
+  remote URLs, dynamic tools, changing permissions and concurrent
+  writers are outside the intended workflow. For a file URI, set
+  `argument` to the tool's URI field and use its canonical `file://` URI.
+- Change `revision` when the server, extractor, configuration or access
+  policy changes. Remove `currentFile` to stop file reads by the plugin.
+  See [the checks and limits](docs/design.md#file-version-checks).
+
 ### Choose by size
 
 Use `autoRead` when a tool returns documents of very different sizes.
@@ -733,6 +801,8 @@ Text and digests are copied to nested call metadata that OpenCode may
 retain even if the program returns selected fields. Names identify tools
 in OpenCode's namespace. Avoid collisions with other tools or plugins.
 The plugin makes no network requests and writes no files itself.
+Only the optional [local version check](#check-a-local-file-before-a-follow-up)
+reads a configured file on disk. Its digest can persist in host metadata.
 
 The [on-demand](docs/on-demand.md) and [cache](docs/cache.md) studies
 follow multiple Responses requests. The [autonomous study](docs/choice.md)
@@ -747,7 +817,8 @@ tests the fallback, metadata and field corrections. The
 the selector out of the initial request. The
 [repeated cache study](docs/stability.md) separates reader visibility
 from changes in the selected delivery. The [document reuse study](docs/history.md)
-tests multiple questions in the same session. Earlier studies measure the immediate
+tests multiple questions in the same session. The [file version study](docs/versions.md)
+compares unchanged and edited documents. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

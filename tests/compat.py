@@ -379,6 +379,46 @@ class Compatibility(unittest.TestCase):
                     if turn == 0:
                         self.assertEqual(observed[0]["preview"][0]["value"], doc["pages"][2])
 
+    def test_current_file(self):
+        from pathlib import Path
+        from copy import deepcopy
+
+        _, doc, _ = fixture.sample("volume")
+        # Two of eight equal pages plus the wrapper exceed the quarter limit.
+        doc["pages"].append({"page_number":9, "text":"9"*2600})
+        doc["total_pages"] = 9
+        edited = deepcopy(doc)
+        edited["pages"][4]["text"] = "x"*2600
+        for mode in ("direct","code"):
+            with TemporaryDirectory() as home, self.subTest(mode=mode):
+                path = Path(home).resolve()/"volume.json"
+                args = {"file":str(path)}
+                cmd = {"volume":[sys.executable, "-I", fixture.__file__, "volume", "{receipt}", str(path)]}
+                opts = {key:["volume.extract"] for key in ("tools","onDemand","reuseDocuments")}
+                opts["currentFile"] = dict(tool="volume.extract",argument="file",args=args,revision="1")
+                program = f"return await tools.volume.extract({json.dumps(args)})" if mode=="code" else None
+                path.write_text(json.dumps(doc))
+                for turn,page in enumerate([3,5,5]):
+                    if turn==2:
+                        path.write_text(json.dumps(edited))
+                    prompt = "Current file: show page "+str(page)
+                    def follow(body):
+                        return None
+
+                    def select(body):
+                        message = body["input"][-1]
+                        if message.get("role")=="user" and "Verified unchanged." in json.dumps(message):
+                            return driver.CALL_ID+"0"
+
+                    follow.select_source = select
+                    receipts, output = driver.run(cmd,[("volume","extract",args)],program,opts,follow=follow,
+                                                  prompt=prompt,dialogue=(home,turn,False),max_bytes=64000)
+                    self.assertEqual(receipts,[] if turn==1 else ["extract"])
+                    preview = driver.parse(output)["preview"]
+                    self.assertEqual([p["value"] for p in preview],
+                                     [[doc["pages"][2]], [doc["pages"][2],doc["pages"][4]],
+                                      [edited["pages"][4]]][turn])
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

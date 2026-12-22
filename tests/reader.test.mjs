@@ -1,4 +1,7 @@
 import assert from "node:assert/strict"
+import { mkdtemp, writeFile, realpath, rm, rename, symlink, utimes, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 import { setup } from "../reader.mjs"
 
@@ -45,7 +48,7 @@ async function client(options = {}, history = [], schema = {}) {
   }
   const read = async (args, who = scope) => JSON.parse((await reader.execute(args, who)).content)
   const call = async (input, id) => record(value, id, await source.execute(input, scope), input)
-  return { history, record, request, read, reader, source, received, call }
+  return { history, record, request, read, reader, source, received, call, context:hooks.context }
 }
 
 test("the model sees a directory, the session keeps the complete value and a fresh reader can retrieve it", async () => {
@@ -732,4 +735,137 @@ test("reuseDocuments needs an intact copy in the outgoing messages and never sha
     other.record(doc,"y")
     assert.equal((await other.request()).results[1].sameAsCall, undefined)
   }
+})
+
+async function localFile(t) {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "reader-"))
+  t.after(() => rm(dir,{recursive:true,force:true}))
+  const file = join(dir,"report")
+  await writeFile(file,"before")
+  return {tool, argument:"file", args:{file}, revision:"parser-1"}
+}
+
+async function followFile(c, question, adjust, who = scope) {
+  const user = {type:"user",text:question}
+  c.history.push(user)
+  const tools = {mcp_output_read:c.reader,docs_extract:c.source}
+  const messages = c.history.filter(m => m.type==="assistant").map(m => ({
+    role:"tool",content:m.content.map(({id,name,state}) => ({
+      id,name,type:"tool-result",result:{type:"text", value:state.content[0].text}
+    }))
+  }))
+  const current = {role:"user",content:[{type:"text",text:question}]}
+  messages.push(current)
+  adjust?.(messages)
+  await c.context({...who, tools, messages})
+  return {text:current.content.map(p=>p.text).join(""), results:messages.slice(0,-1).map(m=>JSON.parse(m.content[0].result.value))}
+}
+
+function fileClient(currentFile, doc, history = []) {
+  return client({reuseDocuments:[tool],currentFile}, history, {
+    execute:async () => ({output:doc, content:[{type:"text",text:JSON.stringify(doc)}]})
+  })
+}
+
+test("an explicit current-file follow-up can skip a repeat, but a same-size edit with restored mtime must refresh", async t => {
+  const rule = await localFile(t)
+  const c = await fileClient(rule, {content:"before"})
+  await c.call(rule.args,"original")
+  const prompt = "Current file: what changed?"
+  const resumed = await fileClient(rule, {}, c.history)
+  assert.match((await followFile(resumed,prompt)).text,/Verified unchanged/)
+  const before = await stat(rule.args.file)
+  await writeFile(rule.args.file,"during")
+  await utimes(rule.args.file,before.atime,before.mtime)
+  assert.doesNotMatch((await followFile(resumed,prompt)).text,/Verified unchanged/)
+})
+
+test("current-file fills a missing page or literal field only in the tool result and once per request", async t => {
+  const rule = await localFile(t)
+  const doc = documentPages()
+  const c = await fileClient(rule,doc,[{type:"user",text:"Read page 3"}])
+  await c.call(rule.args,"initial")
+  for (const question of ["show page 4", "give JSON Pointer `/pages/3`"]) {
+    const {text,results:[view]} = await followFile(c,"Current file: "+question)
+    assert.match(text,/Verified unchanged/)
+    assert.deepEqual(view.preview.map(x=>x.value),[doc.pages[2],doc.pages[3]])
+    assert.ok(!text.includes(doc.pages[3].text))
+  }
+  const hit = await followFile(c,"Current file: show page 3")
+  assert.equal(hit.results[0].preview.length,1)
+  for (const q of ["show page 4 and page 3","give JSON Pointer `/missing`","give JSON Pointer `/pages`"]) {
+    const out = await followFile(c,"Current file: "+q)
+    assert.doesNotMatch(out.text,/Verified unchanged/)
+    assert.equal(out.results[0].preview.length,1)
+  }
+  const plain = await fileClient({...rule,fill:false},doc,c.history)
+  const out = await followFile(plain,"Current file: show page 4")
+  assert.match(out.text,/Verified unchanged/)
+  assert.equal(out.results[0].preview.length,1)
+})
+
+test("current-file rejects incompatible arguments, session, revision, missing tool and invisible or altered copies", async t => {
+  const rule = await localFile(t)
+  const c = await fileClient(rule, {content:"ok".repeat(400)})
+  await c.call(rule.args,"first")
+  const q = "Current file: check it"
+  assert.doesNotMatch((await followFile(c,"Different task")).text,/Verified unchanged/)
+  for (const change of [{revision:"new"}, {args:{...rule.args,lang:"de"}}]) {
+    const other = await fileClient({...rule,...change},{},c.history)
+    assert.doesNotMatch((await followFile(other,q)).text,/Verified unchanged/)
+  }
+  for (const adjust of [m=>m.shift(),m=>{ m[0].content[0].result.value="{}" }]) {
+    assert.doesNotMatch((await followFile(c,q,adjust)).text,/Verified unchanged/)
+  }
+  for (const who of [{...scope,agent:"plan"},{...scope,sessionID:"else"}]) {
+    assert.doesNotMatch((await followFile(c,q,undefined,who)).text,/Verified unchanged/)
+  }
+  const last = {role:"user", content:[{type:"text",text:q}]}
+  const src = {role:"tool",content:[{type:"tool-result",id:"first",name:"docs_extract",
+    result:{type:"text",value:c.history[0].content[0].state.content[0].text}}]}
+  await c.context({...scope, tools:{mcp_output_read:c.reader}, messages:[src,last]})
+  assert.doesNotMatch(last.content[0].text,/Verified unchanged/)
+  await c.call({...rule.args,lang:"de"},"other")
+  assert.doesNotMatch((await followFile(c,q)).text,/Verified unchanged/)
+})
+
+test("current-file skips neither replaced or linked files nor files modified during extraction",async t => {
+  const rule = await localFile(t)
+  const path = rule.args.file
+  const c = await fileClient(rule, {content:"before"})
+  const q = "Current file: read it"
+  await c.call(rule.args,"first")
+  await rename(path,path+".old")
+  await symlink(path+".old",path)
+  assert.doesNotMatch((await followFile(c,q)).text,/Verified unchanged/)
+  await rm(path)
+  assert.doesNotMatch((await followFile(c,q)).text,/Verified unchanged/)
+  await writeFile(path,"before")
+  assert.doesNotMatch((await followFile(c,q)).text,/Verified unchanged/)
+  const changed = await client({currentFile:rule,reuseDocuments:[tool]},[],{execute:async () => {
+    await writeFile(path,"after")
+    return {output:{content:"before"},content:[{type:"text",text:'{"content":"before"}'}]}
+  }})
+  await changed.call(rule.args,"initial")
+  assert.doesNotMatch((await followFile(changed,q)).text,/Verified unchanged/)
+})
+
+test("current-file counts both previews and their wrapper against the quarter limit", async t => {
+  const rule = await localFile(t)
+  for (const n of [8,9]) {
+    const doc = {total_pages:n,pages:Array.from({length:n},(_,i)=>({page_number:i+1,text:"x".repeat(2600)}))}
+    const c = await fileClient(rule,doc,[{type:"user",text:"Current file: show page 3"}])
+    await c.call(rule.args,"first")
+    const out = await followFile(c,"Current file: show page 5")
+    assert.equal(out.text.includes("Verified unchanged"),n===9)
+    assert.equal(out.results[0].preview.length,n===9 ? 2 : 1)
+  }
+})
+
+test("current-file leaves short results from other arguments under the normal marking floor", async t => {
+  const rule = await localFile(t)
+  const doc = {content:"q".repeat(432)}
+  const c = await fileClient(rule,doc)
+  for (const id of ["a","b"]) await c.call({...rule.args,language:"de"},id)
+  assert.deepEqual((await c.request()).results,[doc,doc])
 })

@@ -288,7 +288,11 @@ export async function setup(ctx) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
     const text = result.content[index].text
-    if ((text.length < 512 && file?.tool !== tool) || !event.sessionID || !event.agent || !event.id) return
+    if (!event.sessionID || !event.agent || !event.id) return
+    if (text.length < 512) {
+      const meta = event.tool === "execute" ? result.metadata?.toolCalls?.[0]?.metadata : result.metadata
+      if (file?.tool !== tool || !meta?.mcpOutputVersion) return
+    }
     const ref = reference(event, event.id, tool, text)
     event.result = { ...result, metadata: { ...result.metadata, mcpOutputRead: { tool, index, ref, compact } } }
   }
@@ -321,7 +325,8 @@ export async function setup(ctx) {
         const mark = metadata?.mcpOutputRead
         if (!mark || metadata.truncated || !selected.has(mark.tool) || !Array.isArray(content)) continue
         const text = content[mark.index]?.text
-        if (!text || reference(scope, part.id, mark.tool, text) !== mark.ref) continue
+        if (!text || (text.length < 512 && file?.tool !== mark.tool) ||
+            reference(scope, part.id, mark.tool, text) !== mark.ref) continue
         const auto = automatic.has(mark.tool)
         const retainedBytes = auto ? Buffer.byteLength(text) : 0
         const remember = reuse.has(mark.tool)

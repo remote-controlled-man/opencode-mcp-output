@@ -4,6 +4,9 @@
 [Measured tables](history-tables.md) · [Public records](../evidence/history.jsonl) ·
 [Reproduction](#reproduce)
 
+[Study 15](versions.md) tests skipping source calls after checking
+local file versions, including edits between questions.
+
 ## Decision
 
 **Keep `reuseDocuments` opt-in.** Checking the complete document
