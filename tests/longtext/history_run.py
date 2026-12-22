@@ -24,6 +24,7 @@ from .usage import credential, metering, request
 
 class Turn:
     autonomous = False
+    native = False
 
     def __init__(self, alias, arm, index, group, respond, past, answers):
         self.alias, self.group, self.respond = alias, group, respond
@@ -45,16 +46,18 @@ class Turn:
                     "Read only from the latest document reference, at most once per question.",
                     parallel_tool_calls=False, max_output_tokens=OUTPUT)
         check(all(t["type"] in ("function","custom") for t in data["tools"]), "Unexpected tool")
-        data["tools"].append(source_tool(self.alias, "auto", data["tools"]))
+        if not self.native:
+            data["tools"].append(source_tool(self.alias, "auto", data["tools"]))
         calls = [p for p in data["input"] if "call_id" in p]
         prior = [wire(p["content"]) if not isinstance(p["content"],str) else p["content"]
                  for p in data["input"] if p.get("role") == "assistant"]
         check(self.same_history(calls[:len(self.past)]) and len(prior) == len(self.answers)
               and all(a in p or wire(a)[1:-1] in p for a,p in zip(self.answers,prior)), "Lost dialogue history")
         self.calls = calls
-        opening = not self.snapshot and not self.steps
+        opening = not self.native and not self.snapshot and not self.steps
         final = bool(self.steps and self.steps[-1]["action"] == "read")
-        check(len(calls) == len(self.past) + 2*len(self.steps), "Unexpected call count")
+        local = int(self.native and not self.snapshot)
+        check(len(calls) == len(self.past) + 2*(len(self.steps)+local), "Unexpected call count")
         ref = None
         if opening:
             data["tool_choice"] = {"type":"function", "name":"open_source"}
@@ -65,7 +68,7 @@ class Turn:
             if final:
                 check(driver.parse(calls[-2]["arguments"]) == self.steps[-1]["read"], "Changed selection")
                 self.steps[-1]["result"] = calls[-1]["output"]
-            elif view.get("$mcpOutput") == READER:
+            elif view.get("$mcpOutput") == READER and (not self.native or self.reader):
                 ref = view["ref"]
                 check(any(t["name"] == READER for t in data["tools"]), "Missing reader")
                 data["tool_choice"] = {"type":"allowed_tools","mode":"auto",

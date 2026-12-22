@@ -139,6 +139,22 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return
         server = self.server
         server.requests += 1
+        # Native trials never schedule a source here. The first external
+        # request must already contain the plugin's call and its result.
+        if (server.native and not server.observed and "tools" in body and
+                server.prompt in json.dumps(body.get("input"))):
+            try:
+                items = body["input"]
+                ids = [p["call_id"] for p in items if "output" in p and
+                       p.get("call_id","").startswith("call_mcp_refresh_")]
+                if not ids:
+                    raise AssertionError("No local refresh before inference")
+                server.source_id = ids[-1]
+                server.skipped = items[-1].get("role")=="user"
+                if server.receipt.exists()==server.skipped:
+                    raise AssertionError("Missing or unexpected local receipt")
+            except Exception as exc:
+                server.failure = exc
         select = getattr(server.follow,"select_source",None)
         if (select and server.steps and server.failure is None and "tools" in body and
                 server.prompt in json.dumps(body.get("input"))):
@@ -182,7 +198,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
 
 def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT,
-        dialogue=None):
+        dialogue=None, native=False, deny_source=False):
     """Use a fresh home per trial or continue one isolated dialogue (home, turn, snapshot)."""
     binary = shutil.which("opencode")
     if not binary:
@@ -195,12 +211,13 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
         server.source_id = CALL_ID + (str(0 if snapshot else turn) if dialogue else "")
         work = Path(tmp)
         receipt = work / ("receipt" + server.suffix)
+        server.native, server.receipt = native, receipt
         servers = {s: {"type": "local", "command": [str(x).replace("{receipt}", str(receipt)) for x in command]}
                    for s, command in commands.items()}
         if program is None:
             for spec in servers.values():
                 spec["codemode"] = False
-        permissions = [{"action": f"{s}_{t}", "resource": "*", "effect": "allow"}
+        permissions = [{"action": f"{s}_{t}", "resource": "*", "effect": "deny" if deny_source else "allow"}
                        for s, t, _ in calls + ([setup] if setup else [])]
         if follow:
             permissions.append({"action": "mcp_output_read", "resource": "*", "effect": "allow"})
@@ -230,7 +247,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
                                 ("execute", f"return await tools.{s}.{t}({json.dumps(args)})", "setup"))
         s, t, args = calls[0]
         target = (f"{s}_{t}", json.dumps(args), server.source_id) if program is None else ("execute", program, server.source_id)
-        if not snapshot:
+        if not snapshot and not native:
             server.steps.append(target)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()

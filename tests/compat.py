@@ -419,6 +419,55 @@ class Compatibility(unittest.TestCase):
                                      [[doc["pages"][2]], [doc["pages"][2],doc["pages"][4]],
                                       [edited["pages"][4]]][turn])
 
+    def test_native_refresh(self):
+        from pathlib import Path
+        from copy import deepcopy
+
+        _, doc, _ = fixture.sample("volume")
+        doc["pages"].append({"page_number":9, "text":"9"*2600})
+        doc["total_pages"] = 9
+        edited = deepcopy(doc)
+        edited["pages"][4]["text"] = "x"*2600
+        for code in (False,True):
+            with TemporaryDirectory() as home, self.subTest(code=code):
+                path = Path(home).resolve()/"volume.json"
+                args = {"file":str(path)}
+                cmd = {"volume":[sys.executable, "-I", fixture.__file__, "volume", "{receipt}", str(path)]}
+                opts = {key:["volume.extract"] for key in ("tools","onDemand","reuseDocuments")}
+                opts["currentFile"] = dict(tool="volume.extract",argument="file",args=args,
+                                           revision="1",refresh="openai-http")
+                program = "return await tools.volume.extract("+json.dumps(args,separators=(",",":"))+")" if code else None
+                path.write_text(json.dumps(doc))
+                for turn,page in enumerate((3,5,5)):
+                    if turn==2:
+                        path.write_text(json.dumps(edited))
+                    frames = []
+                    receipts, output = driver.run(cmd,[("volume","extract",args)],program,opts,follow=lambda b:frames.append(b),
+                                                  prompt=f"Current file: show page {page}",
+                                                  dialogue=(home,turn,False),max_bytes=64000,native=True)
+                    self.assertEqual(receipts,[] if turn==1 else ["extract"])
+                    self.assertEqual(len(frames),1)
+                    preview = driver.parse(output)["preview"]
+                    self.assertEqual([p["value"] for p in preview],
+                                     [[doc["pages"][2]], [doc["pages"][2],doc["pages"][4]],
+                                      [edited["pages"][4]]][turn])
+                    if turn==1:
+                        self.assertNotIn("mcp_output_read",[t["name"] for t in frames[0]["tools"]])
+
+    def test_denied_refresh_cannot_reach_the_model(self):
+        from pathlib import Path
+        with TemporaryDirectory() as home:
+            path = Path(home).resolve()/"volume.json"
+            path.write_text(json.dumps(fixture.sample("volume")[1]))
+            args = {"file":str(path)}
+            cmd = {"volume":[sys.executable, "-I", fixture.__file__, "volume", "{receipt}", str(path)]}
+            opts = {key:["volume.extract"] for key in ("tools","onDemand","reuseDocuments")}
+            opts["currentFile"] = dict(tool="volume.extract",argument="file",args=args,
+                                       revision="1",refresh="openai-http")
+            with self.assertRaisesRegex(AssertionError,"exit=[1-9].*receipt=False, output=False"):
+                driver.run(cmd,[("volume","extract",args)],None,opts,follow=self.fail,deny_source=True,
+                           prompt="Current file: show page 2",dialogue=(home,0,False),native=True)
+
     def test_projection(self):
         texts, images = observe(["catalog"], result="a.items")
         self.assertEqual(images, [fixture.RED])

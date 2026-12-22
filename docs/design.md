@@ -355,8 +355,43 @@ when the exact question gained the unchanged notice and the latest source
 is still in the verified dialogue. Otherwise it requires `open_source({})`
 and checks for a real extraction receipt before accepting the answer.
 Unexpected question text or lost history stops the dialogue. Enforce this
-in a caller that owns the question and dispatch. Installing the plugin
-alone leaves tool selection to the model.
+in a caller that owns the question and dispatch. With the default
+configuration, tool selection stays with the model.
+
+### Local refresh through OpenCode
+
+[Study 18](native.md) moves the first step into the plugin under
+`currentFile.refresh: "openai-http"`. This is an explicit authorization
+to initiate the configured read-only operation. Never bind a mutating
+tool. The [implementation](../refresh.mjs) uses the following sequence.
+
+1. The tool transform resolves one configured tool. Direct uses its
+   effective ID. Code Mode uses a single fixed return statement from
+   the configured identifiers and serialized arguments. Only plain
+   ASCII identifier pairs are supported for Code Mode. Prompt text
+   and document values never supply the tool arguments or program.
+2. On an explicit `Current file: ` question, the context hook first
+   tries verified reuse. For a complete single numbered page, it can
+   omit the reader from this request. This changes the catalog and
+   may reduce cache hits. An explicit pointer keeps the reader.
+3. When a source is needed, the hook records a pending request for
+   that session and agent. It checks the pinned file and original
+   question. The OpenAI primary HTTP hook matches the final prompt,
+   endpoint and tool on the outgoing streaming Responses request and
+   supplies a local SSE response with one `call_mcp_refresh_` tool call
+   and zero provider tokens. No opening request reaches the provider.
+   This is a plugin-generated tool step in the transcript.
+4. OpenCode dispatches that call with its own permissions and history.
+   The next context must include the issued ID, matching visible result
+   and a version still valid on disk. Otherwise processing stops before
+   sending an answer request. The experiment separately checks a receipt
+   logged by the actual MCP relay. The plugin itself relies on OpenCode's
+   completed tool record and version metadata.
+5. A provider can still answer incorrectly, request another tool or
+   refuse. This mechanism cannot guarantee the answer uses current
+   evidence. Use standard HTTP, uncompressed requests and one active
+   turn per session. The WebSocket hook rejects pending local opens.
+   Other providers and transports are outside the supported scope.
 
 **Trust and time limits.** Configuring a path explicitly allows local
 file reads, including before the parser runs. Use trusted directories,

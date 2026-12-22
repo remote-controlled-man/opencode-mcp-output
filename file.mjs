@@ -72,4 +72,5 @@ export function observeFile(editor, file, exceptions) {
       return {...result,metadata:{...result.metadata,mcpOutputVersion:before}}
     }
   })
+  return matches[0]
 }

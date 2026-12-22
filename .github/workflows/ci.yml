@@ -80,6 +80,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_hybrid
           python3 -m tests.longtext.hybrid > "$RUNNER_TEMP/hybrid.md"
           diff -u docs/hybrid-tables.md "$RUNNER_TEMP/hybrid.md"
+          python3 -m unittest -v tests.longtext.test_native
+          python3 -m tests.longtext.native > "$RUNNER_TEMP/native.md"
+          diff -u docs/native-tables.md "$RUNNER_TEMP/native.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}

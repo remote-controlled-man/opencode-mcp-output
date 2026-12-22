@@ -54,7 +54,7 @@ def controls():
     return docs
 
 
-def observations(name,case,arm,turns,docs,catalog, *, autonomous=False):
+def observations(name,case,arm,turns,docs,catalog, *, autonomous=False, local=False):
     check(len(turns)==3,"Missing questions")
     hashes = [t["fileHash"] for t in turns]
     check(all(re.fullmatch("[a-f0-9]{64}",v) for v in hashes) and hashes[1]==hashes[2] and
@@ -75,14 +75,19 @@ def observations(name,case,arm,turns,docs,catalog, *, autonomous=False):
                   and len(steps)==1, "Missing source")
             current = False
         else:
-            check(t["used"]==CALL_ID+str(latest),"Missing or misdirected source")
+            if local:
+                check(t["used"]==turns[latest]["used"] and re.fullmatch("call_mcp_refresh_[0-9a-f]{32}",t["used"])
+                      and (not fresh_call or all(p["used"]!=t["used"] for p in turns[:i])),
+                      "Wrong local source reference")
+            else:
+                check(t["used"]==CALL_ID+str(latest),"Missing or misdirected source")
             origin = turns[latest]
             doc = sources[origin["sourceHash"]]
             current = hashes[i]==hashes[latest] and doc==docs[name+(".new" if edited else ".old")]
         read = any(s["action"]=="read" for s in steps)
-        check([s["action"] for s in steps]==(["source"] if fresh_call else [])+
+        check([s["action"] for s in steps]==(["source"] if fresh_call and not local else [])+
               (["read"] if read else [])+["answer"],"Wrong sequence")
-        check(all(s["catalog"]==catalog and s["prior"]==prior and s["model"].startswith("gpt-5.5-")
+        check(all(s["catalog"]==(catalog[i] if local else catalog) and s["prior"]==prior and s["model"].startswith("gpt-5.5-")
                   and s["tier"] in ("default",None) and (s["action"]=="read")==("read" in s)==("result" in s)
                   and all(type(s[k]) is int and s[k]>=0 for k in ("ms","input","cached","output"))
                   and s["cached"]<=s["input"]<272000 and s["output"]<=512 for s in steps)
@@ -90,7 +95,7 @@ def observations(name,case,arm,turns,docs,catalog, *, autonomous=False):
               and steps[-1]["status"] in ("completed","incomplete") and isinstance(t["answer"],str)
               and type(t["ms"]) is int and 0<sum(s["ms"] for s in steps)<=t["ms"]+2,
               "Inconsistent history, timing or usage")
-        prior += len(steps)-1
+        prior += len(steps)-1 + int(local and fresh_call)
         if latest is not None and not fresh_call:
             expected = parse(origin["initial"])
             if t["added"] is not None:

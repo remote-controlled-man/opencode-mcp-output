@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { binding, observeFile, version } from "./file.mjs"
+import { localPrefix, localRefresh, refreshTarget } from "./refresh.mjs"
 import { restoreFullText } from "./restore.mjs"
 import { createHook, selectedTool } from "./adapter.mjs"
 
@@ -78,8 +79,9 @@ function delivery(history, id, row) {
     const source = history.get(ref)
     if (source) {
       try {
-        const item = pointer(source.data, path, true)
-        const key = source.key + (item.resolvedPath ?? path)
+        const original = originalPath(source,path)
+        const item = pointer(source.data, original, true)
+        const key = source.key + (item.resolvedPath ?? original)
         if (!history.has(key) && JSON.stringify(item.value) === row.text) history.set(key, id)
       } catch {
         // A failed or stale read cannot establish coverage.
@@ -161,7 +163,21 @@ function selectBatch(data, { path, start, count }, guarded, allowPartial = false
   })
 }
 
-function read(data, args, batch, guarded) {
+// The compact display adds a /data wrapper. A real data key always wins.
+function originalPath(row, path) {
+  if (row.compact && typeof path === "string" && /^\/data(?:\/|$)/.test(path) &&
+      !Object.keys(row.data).some(key => spelling(key) === "data")) return path.slice(5)
+  return path
+}
+
+function read(row, args, batch, guarded) {
+  const { data } = row
+  if (row.compact) {
+    const path = batch && Array.isArray(args.path)
+      ? args.path.map(item => item && typeof item.path === "string" ? {...item,path:originalPath(row,item.path)} : item)
+      : originalPath(row,args.path)
+    args = {...args,path}
+  }
   if (!batch || !Array.isArray(args.path)) return select(data, args, guarded).value
   const items = selectBatch(data, args, guarded, true)
   if (items.some(item => item.error)) return { $mcpOutput: "partial", items }
@@ -272,7 +288,9 @@ export async function setup(ctx) {
     : singleDescription
   const selected = new Set(Array.isArray(onDemand) && Array.isArray(tools)
     ? onDemand.filter(t => typeof t === "string" && tools.includes(t)) : [])
+  const enforce = ctx.options?.currentFile?.refresh === "openai-http"
   if (!selected.size) {
+    if (enforce) throw new Error("Local refresh requires onDemand")
     await ctx.tool.hook("execute.after", createHook(ctx.options))
     return
   }
@@ -284,6 +302,9 @@ export async function setup(ctx) {
   const automatic = new Set([...configured(ctx.options.autoPreview), ...aware, ...reuse].filter(t => !first.has(t)))
   const stable = ctx.options.stableReader === true || aware.size > 0 || reuse.size > 0
   const file = binding(ctx.options.currentFile,reuse,documentKey)
+  if (enforce && !file) throw new Error("Invalid local refresh binding")
+  const refresh = enforce && await localRefresh(ctx)
+  let target
   function mark(event, tool, index, compact) {
     const { result } = event
     if (!selected.has(tool) || result.metadata?.mcpOutputRead !== undefined) return
@@ -379,17 +400,20 @@ export async function setup(ctx) {
       const row = rows.get(latest)
       if (row?.tool === file.tool && typeof row.version === "string" && row.version) row.follow = previous.text
     }
-    return rows
+    return {rows,question:previous?.type === "user" ? previous.text : undefined}
   }
   await ctx.tool.transform(editor => {
     if (editor.get(NAME)) return
-    if (file) observeFile(editor,file,ctx.options.allowMissingSchema)
+    if (file) {
+      const source = observeFile(editor,file,ctx.options.allowMissingSchema)
+      if (refresh) target = source && refreshTarget(source,ctx.options.currentFile)
+    }
     if (first.size) enableFirstRead(editor, first, ctx.options.allowMissingSchema, guarded)
     editor.add({ name: NAME, options: { codemode: false }, input, description,
       async execute(args, scope) {
-        for (const row of (await records(scope)).values()) {
+        for (const row of (await records(scope)).rows.values()) {
           if (row.read || row.ref !== args.ref) continue
-          const result = read(row.data, args, batch, guarded.has(row.tool) || automatic.has(row.tool))
+          const result = read(row, args, batch, guarded.has(row.tool) || automatic.has(row.tool))
           return { content: encode(result, args.chunk, limit) }
         }
         throw new Error("Unavailable result")
@@ -397,22 +421,37 @@ export async function setup(ctx) {
     })
   })
   await ctx.session.hook("context", async request => {
-    if (request.tools[NAME]?.description !== description) return
-    let rows
+    const last = request.messages.at(-1)
+    const prompt = file && last?.role === "user" && Array.isArray(last.content) &&
+      last.content.find(p => p.type === "text" && p.text.startsWith("Current file: "))
+    const issued = refresh && refresh.expected(request)
+    const local = refresh && last?.role === "tool" &&
+      last.content.find(p => p.type === "tool-result" && p.id?.startsWith(localPrefix))
+    if (issued && issued!==local?.id) throw new Error("Missing local refresh result")
+    const required = refresh && (local || prompt)
+    if (request.tools[NAME]?.description !== description) {
+      if (required) throw new Error("Reader unavailable for local refresh")
+      return
+    }
+    let rows, question
     try {
-      rows = await records(request)
+      const recorded = await records(request)
+      rows = recorded.rows
+      question = recorded.question
     } catch {
+      if (required) throw new Error("History unavailable for local refresh")
       delete request.tools[NAME]
       return
     }
     const history = new Map()
-    let shown = false, current
+    let shown = false, current, receipt
     for (const message of request.messages) {
       if (message.role !== "tool") continue
       for (const part of message.content) {
         const row = rows.get(part.id)
         if (!row || part.type !== "tool-result") continue
         if (part.result.type === "text" && part.result.value === row.text) {
+          if (part===local) receipt = row
           part.result = { ...part.result, value: delivery(history, part.id, row) }
           if (row.follow && request.tools[part.name] && part.result.value === row.view) current = {row,block:part.result,key:"value"}
           shown = true
@@ -420,6 +459,7 @@ export async function setup(ctx) {
           const value = part.result.value.slice()
           const block = value[row.index]
           if (block?.type !== "text" || block.text !== row.text) continue
+          if (part===local) receipt = row
           value[row.index] = { ...block, text: delivery(history, part.id, row) }
           part.result = { ...part.result, value }
           if (row.follow && request.tools[part.name] && value[row.index].text === row.view) current = {row,block:value[row.index],key:"text"}
@@ -427,17 +467,23 @@ export async function setup(ctx) {
         }
       }
     }
-    const last = request.messages.at(-1)
-    if (file && last?.role === "user" && Array.isArray(last.content)) {
-      const prompt = last.content.find(p => p.type === "text" && p.text.startsWith("Current file: "))
-      if (prompt) {
-        const view = current && (file.fill ? fillView(current.row, history, limit) : current.row.view)
-        if (view && prompt.text === current.row.follow && await version(file) === current.row.version) {
-          current.block[current.key] = view
-          prompt.text += "\nVerified unchanged. Use the latest file result and read missing fields without reopening."
-        } else {
-          prompt.text += "\nReopen the configured file before answering."
-        }
+    if (local && (receipt?.tool!==file.tool || !receipt.version || await version(file)!==receipt.version)) {
+      throw new Error("Missing or stale local refresh result")
+    }
+    if (prompt) {
+      const view = current && (file.fill ? fillView(current.row, history, limit) : current.row.view)
+      const stamp = (view || refresh) && await version(file)
+      if (view && prompt.text === current.row.follow && stamp === current.row.version) {
+        current.block[current.key] = view
+        // Only a verified, single numbered page can make the reader redundant.
+        // Leave explicit pointers, partial views and other turns untouched.
+        if (refresh && file.fill && current.row.path && !prompt.text.includes("`")) delete request.tools[NAME]
+        prompt.text += "\nVerified unchanged. Use the latest file result and read missing fields without reopening."
+      } else if (refresh) {
+        if (!stamp || question!==prompt.text) throw new Error("Unverified local refresh request")
+        refresh.open(request,question,target)
+      } else {
+        prompt.text += "\nReopen the configured file before answering."
       }
     }
     if (!shown && !stable) delete request.tools[NAME]

@@ -74,7 +74,8 @@ def execute(name, args, settings, run, *, question=None, launched=None, dialogue
         relay = [sys.executable, "-I", real.__file__, "{receipt}", server, *target]
         start = time.monotonic()
         receipts, initial = driver.run({server: relay}, [(server, tool, args)], program, settings,
-                                       follow=run, max_bytes=1048576, prompt=question or task["question"], dialogue=dialogue)
+                                       follow=run, max_bytes=1048576, prompt=question or task["question"], dialogue=dialogue,
+                                       native=getattr(run,"native",False))
     if dialogue and (dialogue[2] or getattr(run,"snapshot",False)):
         check(not receipts, "Snapshot unexpectedly reopened")
         return initial, None, round(1000 * (run.finished - start))

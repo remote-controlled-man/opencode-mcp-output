@@ -105,10 +105,12 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
     path, old, new = files[name]
     alias,args,opts = invocation(name,"stable")
     opts["reuseDocuments"] = opts.pop("autoPreview")
-    if arm in ("version","fill","hybrid"):
+    if arm in ("version","fill","hybrid","native"):
         field = next(k for k in ("path","file_path","uri") if k in args)
         opts["currentFile"] = dict(tool=TASKS[alias]["tool"], argument=field, args=args,
-                                   revision="study15-v1",fill=arm in ("fill","hybrid"))
+                                   revision="study15-v1",fill=arm in ("fill","hybrid","native"))
+        if arm=="native":
+            opts["currentFile"]["refresh"] = "openai-http"
     group = "mcp-picks-" + uuid4().hex
     past, answers, turns = [], [], []
     path.write_bytes(old)
@@ -139,6 +141,8 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
                     turns[-1]["hint"] = run.hint
                 if hasattr(run,"forced"):
                     turns[-1]["forced"] = run.forced
+                if arm=="native":
+                    turns[-1]["reader"] = run.reader
                 answers.append(run.answer)
                 past = past+run.calls[len(past):]
         return dict(turns=turns,elapsed=elapsed(start),live=meter is not None)

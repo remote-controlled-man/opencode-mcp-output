@@ -15,6 +15,25 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**[Study 18 · Refresh a changed file before the model answers](docs/native.md)**
+
+[Local refresh](#require-a-local-refresh-before-answering) in v0.14.0
+can open a pinned file through OpenCode without a paid planning step.
+In two rounds with four MCP tools, GPT-5.5 answered **48/48** correctly
+with current evidence, including **16/16** after edits. The plugin
+supplied four missing PDF pages. No extra reader calls were made.
+
+Compared with the first two rounds of the previous hybrid experiment,
+this used **31.37% fewer tokens** and **28.54% less question time**.
+Usage-based cost **rose 56.15%** as cached input fell from 91.05% to
+64.23%. The controls are historical. **Keep this opt-in** for trusted
+local extractors on OpenAI Responses over HTTP. See the
+[matched results](docs/native-tables.md) and
+[interrupted run accounting](docs/native.md#experiment-spend).
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
 **[Study 17 · Require a fresh read after edits](docs/hybrid.md)**
 
 A controlled caller required an open on the first question and after
@@ -29,9 +48,6 @@ and **25.29% of question time**. Of 24 matched pairs, five reached
 **Keep file reuse opt-in.** The [study caller](tests/longtext/hybrid_run.py)
 enforces the open. The v0.13.0 plugin supplies the version hint and
 missing preview content. Its defaults are unchanged.
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **[Study 16 · When GPT-5.5 chooses whether to reopen a file](docs/decisions.md)**
 
@@ -182,7 +198,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.13.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.14.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -210,7 +226,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.13.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.14.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -304,6 +320,12 @@ OpenCode tool on both routes. Substitute the returned reference below.
 | First two page records | `{"ref":"<ref>","path":"/pages","start":0,"count":2}` |
 | Next three OCR lines after the first three | `{"ref":"<ref>","path":"/lines","start":3,"count":3}` |
 | Complete original JSON | `{"ref":"<ref>","path":""}` |
+
+Paths address the original JSON. As of v0.14.0 a verified compact
+`full_text/v1` result also accepts the displayed `/data` prefix,
+including `/data/lines`, slices and batches. Reading `/data` returns
+the restored object. An original field named `data` or an equivalent
+guarded spelling takes precedence. Use `""` for the root in all modes.
 
 Paths are JSON Pointers. Use `~1` for a slash and `~0` for a tilde.
 Array offsets start at zero and refer to returned order. For a large
@@ -616,7 +638,7 @@ GPT-5.5 sometimes ignored the instruction to reopen a changed file.
 If freshness matters, require a fresh source receipt after an edit
 before accepting the answer. [Study 17](docs/hybrid.md) shows how a
 [controlled caller](tests/longtext/hybrid_run.py) can enforce this rule.
-Installing the plugin alone leaves tool choice to the model.
+By default, the plugin leaves tool choice to the model.
 
 - Keep `fill` enabled (the default inside this opt-in). Setting it to
   `false` delegates missing fields to the model. This produced stale
@@ -628,6 +650,45 @@ Installing the plugin alone leaves tool choice to the model.
 - Change `revision` when the server, extractor, configuration or access
   policy changes. Remove `currentFile` to stop file reads by the plugin.
   See [the checks and limits](docs/design.md#file-version-checks).
+
+### Require a local refresh before answering
+
+**Experimental in v0.14.0.** Use a trusted read-only local tool and the
+configuration above. Add `"refresh": "openai-http"` inside `currentFile`.
+Merge these provider settings into your existing OpenCode configuration.
+
+```json
+{
+  "providers": {
+    "openai": {
+      "settings": { "transport": "http", "encoding": "none" }
+    }
+  }
+}
+```
+
+Restart OpenCode, select an OpenAI Responses model and ask in a single
+session. The first question can already use the literal prefix.
+
+> Current file: give the lot on page 7.
+>
+> Current file: give the lot on page 11.
+
+After saving an edit, ask another `Current file: ` question. The plugin
+checks the version and schedules the configured call locally when a
+new extraction is needed. OpenCode still checks permissions. The
+provider receives the tool result before it can answer. A rejected or
+unverifiable refresh stops the turn. A complete page on a verified
+repeat can hide the reader for that request. To request another field,
+ask a separate question with an explicit JSON Pointer.
+
+This option authorizes the plugin to initiate the exact configured
+operation. Its arguments, including the path, and result can appear
+in history and be sent to the model. Use plain text questions with one
+active turn, one fixed file and stable access. WebSockets, compressed
+requests, other providers and concurrent edits are unsupported. Remove
+`refresh` to return to hints. See the [mechanism](docs/design.md#local-refresh-through-opencode)
+and [measurements](docs/native.md).
 
 ### Choose by size
 
@@ -832,7 +893,10 @@ Select only tools whose full output may be shared with your provider.
 Text and digests are copied to nested call metadata that OpenCode may
 retain even if the program returns selected fields. Names identify tools
 in OpenCode's namespace. Avoid collisions with other tools or plugins.
-The plugin makes no network requests and writes no files itself.
+The plugin writes no files and makes no independent network requests.
+The optional [local refresh](#require-a-local-refresh-before-answering)
+can inspect a matching request body and initiate a configured MCP call
+through OpenCode. Select only a local, read-only extractor.
 Only the optional [local version check](#check-a-local-file-before-a-follow-up)
 reads a configured file on disk. Its digest can persist in host metadata.
 
@@ -853,7 +917,8 @@ tests multiple questions in the same session. The [file version study](docs/vers
 compares unchanged and edited documents. The [model decision study](docs/decisions.md)
 tracks when GPT-5.5 followed or ignored the file hints. The
 [hybrid study](docs/hybrid.md) requires new extractions after changes
-and tests autonomous reuse on verified repeats. Earlier studies measure the immediate
+and tests autonomous reuse on verified repeats. The [local refresh study](docs/native.md)
+uses an in-plugin tool step before inference. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

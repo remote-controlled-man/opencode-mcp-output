@@ -26,7 +26,7 @@ def schedule():
                     yield r+1, name, ("steady","edit")[case], ARMS[(j+case+2*r+offset)%4]
 
 
-def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hint=False):
+def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hint=False, local_catalogs=None):
     docs = versions.controls() if docs is None else docs
     baseline = read_records("stability") if baseline is None else baseline
     catalog = baseline["1."+name+".stable"]["steps"][0]["catalog"]
@@ -54,7 +54,8 @@ def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hin
         if t["sourceHash"] is not None:
             previous = t
         delivered.append(dict(t,added=None) if i in offered else t)
-    rows = versions.observations(name, case, arm, delivered, docs, catalog, autonomous=True)
+    rows = versions.observations(name, case, arm, delivered, docs, local_catalogs or catalog,
+                                 autonomous=True, local=local_catalogs is not None)
     # The initially visible page can disappear after an additional API call.
     # Recoveries count only if the actual current page reaches the answer request.
     seen = {}

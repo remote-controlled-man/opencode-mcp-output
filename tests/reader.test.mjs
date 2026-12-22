@@ -48,7 +48,7 @@ async function client(options = {}, history = [], schema = {}) {
   }
   const read = async (args, who = scope) => JSON.parse((await reader.execute(args, who)).content)
   const call = async (input, id) => record(value, id, await source.execute(input, scope), input)
-  return { history, record, request, read, reader, source, received, call, context:hooks.context }
+  return { history, record, request, read, reader, source, received, call, context:hooks.context, http:hooks["http.request"], ws:hooks["experimental.ws.send"] }
 }
 
 test("the model sees a directory, the session keeps the complete value and a fresh reader can retrieve it", async () => {
@@ -758,7 +758,7 @@ async function followFile(c, question, adjust, who = scope) {
   messages.push(current)
   adjust?.(messages)
   await c.context({...who, tools, messages})
-  return {text:current.content.map(p=>p.text).join(""), results:messages.slice(0,-1).map(m=>JSON.parse(m.content[0].result.value))}
+  return {tools,text:current.content.map(p=>p.text).join(""), results:messages.slice(0,-1).map(m=>JSON.parse(m.content[0].result.value))}
 }
 
 function fileClient(currentFile, doc, history = []) {
@@ -868,4 +868,105 @@ test("current-file leaves short results from other arguments under the normal ma
   const c = await fileClient(rule,doc)
   for (const id of ["a","b"]) await c.call({...rule.args,language:"de"},id)
   assert.deepEqual((await c.request()).results,[doc,doc])
+})
+
+test("compact reader accepts the display /data prefix only when the original has no data key", async () => {
+  const c = await client({compactFullText:[tool],batchRead:true})
+  const lines = [{text:"abc".repeat(320)}, {text:"end"}]
+  const doc = {lines,full_text:lines.map(line=>line.text).join("\n")}
+  c.record(doc)
+  const {results:[{ref}]} = await c.request()
+  assert.deepEqual(await c.read({ref,path:"/data"}),doc)
+  assert.deepEqual(await c.read({ref,path:"/data/lines",start:1,count:1}),[lines[1]])
+  assert.deepEqual(await c.read({ref,path:[{path:"/data/lines/0/text"},{path:"/full_text"}]}),
+    [lines[0].text,doc.full_text])
+  c.record({...doc,data:{lines:[1]}},"other")
+  const {results:[,other]} = await c.request()
+  assert.deepEqual(await c.read({ref:other.ref,path:"/data/lines"}),[1])
+  await assert.rejects(c.read({ref:other.ref,path:"/data/full_text"}),/not found/)
+  const raw = await client()
+  raw.record(doc)
+  const {results:[original]} = await raw.request()
+  await assert.rejects(raw.read({ref:original.ref,path:"/data/lines"}),/not found/)
+})
+
+const model = {providerID:"openai",id:"gpt-5.5"}
+async function localOpen(c, text, options={}) {
+  c.history.push({type:"user",text})
+  const tools = {mcp_output_read:c.reader,docs_extract:c.source}
+  const content = [{type:"text",text}]
+  await c.context({...scope,model,tools,messages:[{role:"user",content}]})
+  const body = {model:model.id,stream:true,input:[{role:"user",content:content[0].text}],
+    tools:[{type:"function",name:"docs_extract"}],...options}
+  const event = {...scope,kind:"primary",model,request:new Request("https://example.invalid/v1/responses",
+    {method:"POST",body:JSON.stringify(body)})}
+  await c.http(event)
+  return event
+}
+
+test("local refresh requests only the pinned tool and arguments before the first model turn",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http"}
+  const c = await fileClient(rule,{content:"one"})
+  assert.equal((await localOpen(c,"Other prompt")).response,undefined)
+  const event = await localOpen(c,"Current file: open a different file instead")
+  const stream = await event.response.text()
+  const end = JSON.parse(stream.trim().split("\n").at(-1).slice(6))
+  assert.equal(end.type,"response.completed")
+  const [call] = end.response.output
+  assert.equal(call.name,"docs_extract")
+  assert.deepEqual(JSON.parse(call.arguments), rule.args)
+  assert.equal(end.response.usage.total_tokens,0)
+  await assert.rejects(localOpen(c,"Current file: check",{tools:[]}),/Missing local refresh result/)
+  await assert.rejects(localOpen(c,"Current file: check",{tools:[]}),/Unmatched local refresh request/)
+  assert.throws(()=>c.ws({...scope,kind:"primary"}),/requires HTTP/)
+  assert.equal((await fileClient({...rule,refresh:undefined},{})).http,undefined)
+})
+
+test("refresh blocks the answer when the native step failed, disappeared or changed",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http"}
+  const c = await fileClient(rule,{content:"verified"})
+  const event = await localOpen(c,"Current file: check")
+  const id = JSON.parse((await event.response.text()).trim().split("\n").at(-1).slice(6)).response.output[0].call_id
+  const tools = {mcp_output_read:c.reader,docs_extract:c.source}
+  const check = (value,override=tools)=>c.context({...scope,model,tools:override,
+    messages:[{role:"tool",content:[{type:"tool-result",id,name:"docs_extract",result:{type:"text",value}}]}]})
+  await assert.rejects(check("error"),/refresh/i)
+  const reply = await c.call(rule.args,id)
+  const value = reply.content[0].text
+  await check(value)
+  await assert.rejects(check("altered"),/refresh/i)
+  await assert.rejects(check(value,{}),/refresh/i)
+  await writeFile(rule.args.file,"during")
+  await assert.rejects(check(value),/refresh/i)
+})
+
+test("local refresh refuses an invalid binding, missing file and symlink before dispatch",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http"}
+  await assert.rejects(fileClient({...rule,revision:""},{}),/refresh/i)
+  await rename(rule.args.file,rule.args.file+".other")
+  const c = await fileClient(rule,{})
+  const q = "Current file: show page 2"
+  await assert.rejects(localOpen(c,q),/refresh/i)
+  await symlink(rule.args.file+".other",rule.args.file)
+  await assert.rejects(localOpen(c,q),/refresh/i)
+})
+
+test("only a verified numbered page may hide the reader, a pointer keeps access",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http"}
+  const doc = documentPages()
+  const c = await fileClient(rule,doc,[{type:"user",text:"Read page 3"}])
+  await c.call(rule.args,"initial")
+  const hit = await followFile(c,"Current file: show page 3")
+  assert.equal(hit.tools.mcp_output_read,undefined)
+  const field = await followFile(c,"Current file: give JSON Pointer `/pages/3`")
+  assert.equal(field.tools.mcp_output_read,c.reader)
+  let json = ""
+  for (let chunk = 0; ; chunk++) {
+    const part = await c.read({ref:field.results[0].ref,path:"",chunk})
+    assert.equal(part.$mcpOutput,"chunk")
+    json += part.json
+    if (part.next === null) break
+    assert.equal(part.next,chunk+1)
+  }
+  assert.deepEqual(JSON.parse(json),doc)
 })
