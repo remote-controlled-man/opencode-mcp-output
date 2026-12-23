@@ -150,7 +150,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 if not ids:
                     raise AssertionError("No local refresh before inference")
                 server.source_id = ids[-1]
-                server.skipped = items[-1].get("role")=="user"
+                server.skipped = (items[-1].get("role")=="user" or
+                                  items[-1].get("call_id","").startswith("call_mcp_append_"))
                 if server.receipt.exists()==server.skipped:
                     raise AssertionError("Missing or unexpected local receipt")
             except Exception as exc:
@@ -255,7 +256,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
             argv = [binary, "run", "--standalone", "--model", f"openai/{MODEL}", prompt]
             if turn:
                 argv.insert(2, "--continue")
-            with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
+            with subprocess.Popen(argv, cwd=getattr(follow,"workspace",None) or work, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
                 try:
                     status = proc.wait(timeout=90)

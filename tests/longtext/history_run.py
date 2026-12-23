@@ -56,7 +56,7 @@ class Turn:
         self.calls = calls
         opening = not self.native and not self.snapshot and not self.steps
         final = bool(self.steps and self.steps[-1]["action"] == "read")
-        local = int(self.native and not self.snapshot)
+        local = int(self.native and (not self.snapshot or getattr(self,"appended",False)))
         check(len(calls) == len(self.past) + 2*(len(self.steps)+local), "Unexpected call count")
         ref = None
         if opening:

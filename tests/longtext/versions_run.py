@@ -101,15 +101,18 @@ def variants():
     return result
 
 
-def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offline=scripted):
+def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offline=scripted,
+             workspace=None, cache_scope=None):
     path, old, new = files[name]
     alias,args,opts = invocation(name,"stable")
     opts["reuseDocuments"] = opts.pop("autoPreview")
-    if arm in ("version","fill","hybrid","native"):
+    if arm in ("version","fill","hybrid","native","prefix"):
         field = next(k for k in ("path","file_path","uri") if k in args)
         opts["currentFile"] = dict(tool=TASKS[alias]["tool"], argument=field, args=args,
-                                   revision="study15-v1",fill=arm in ("fill","hybrid","native"))
-        if arm=="native":
+                                   revision="study15-v1",fill=arm in ("fill","hybrid","native","prefix"))
+        if arm=="prefix":
+            opts["currentFile"].update(refresh="openai-http",cacheScope=cache_scope)
+        elif arm=="native":
             opts["currentFile"]["refresh"] = "openai-http"
     group = "mcp-picks-" + uuid4().hex
     past, answers, turns = [], [], []
@@ -127,6 +130,7 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
                 fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
                 run = turn(alias,arm,i,group,meter or offline,past,answers)
                 run.question = "Current file: "+question
+                run.workspace = workspace
                 initial, source, ms = execute(alias,args,opts,run,question=run.question,
                                               launched=targets[i].result(),dialogue=(home,i,False))
                 shown = normalize(initial,str(Path.cwd())) if initial is not None else None
@@ -141,7 +145,7 @@ def dialogue(name, case, arm, files, meter, oracle=None, *, turn=FileTurn, offli
                     turns[-1]["hint"] = run.hint
                 if hasattr(run,"forced"):
                     turns[-1]["forced"] = run.forced
-                if arm=="native":
+                if arm in ("native","prefix"):
                     turns[-1]["reader"] = run.reader
                 answers.append(run.answer)
                 past = past+run.calls[len(past):]

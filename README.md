@@ -15,6 +15,25 @@ OpenCode 2.6.6 sent these blocks to the local Responses endpoint.
 | Direct | SVG text and PNG | SVG text, PNG and JSON | JSON with SVG + native PNG |
 | Code Mode returning the whole chart | JSON and PNG | SVG text, JSON and PNG | JSON with SVG + native PNG |
 
+**[Study 19 · Can stable tools and history recover cache hits?](docs/prefix.md)**
+
+[Scoped caching](#keep-tools-and-prior-questions-stable) in v0.15.0
+keeps the reader definition, groups requests by file and workspace,
+and appends a missing page without rewriting earlier results.
+Two local rounds checked **48 questions** with four real MCP tools.
+
+In a 15-question GPT-5.5 pilot, **14/15** answers matched the required
+JSON with current evidence. All **8/8** answers after edits passed.
+One DOCX response used the wrong field name. Cached input reached
+**70.53%** versus 52.70% and 69.45% on the same questions in two
+earlier rounds. Usage cost **$0.290905**, down 30.01% and 2.43%.
+Question time fell 14.90% and 19.65%. Total tokens **rose 0.10%**.
+**Keep this opt-in.** See the [individual results](docs/prefix-tables.md)
+for the first questions, follow-ups and cost breakdown.
+
+<details>
+<summary>Earlier experiments and version history</summary>
+
 **[Study 18 · Refresh a changed file before the model answers](docs/native.md)**
 
 [Local refresh](#require-a-local-refresh-before-answering) in v0.14.0
@@ -30,9 +49,6 @@ Usage-based cost **rose 56.15%** as cached input fell from 91.05% to
 local extractors on OpenAI Responses over HTTP. See the
 [matched results](docs/native-tables.md) and
 [interrupted run accounting](docs/native.md#experiment-spend).
-
-<details>
-<summary>Earlier experiments and version history</summary>
 
 **[Study 17 · Require a fresh read after edits](docs/hybrid.md)**
 
@@ -198,7 +214,7 @@ to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 Clone the tagged directory beside your project's `opencode.jsonc`.
 
 ```sh
-git clone --depth 1 --branch v0.14.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
 ```
 
 Merge the following entry into the existing `plugins` array. Use the
@@ -226,7 +242,7 @@ or grant permissions. Remove it and restart to disable the plugin.
 
 The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
 supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.14.0` as the
+`github:remote-controlled-man/opencode-mcp-output#v0.15.0` as the
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
@@ -690,6 +706,49 @@ requests, other providers and concurrent edits are unsupported. Remove
 `refresh` to return to hints. See the [mechanism](docs/design.md#local-refresh-through-opencode)
 and [measurements](docs/native.md).
 
+### Keep tools and prior questions stable
+
+**Opt-in in v0.15.0.** Start with [local refresh](#require-a-local-refresh-before-answering)
+and add `cacheScope` inside `currentFile`. Use a per-user random label
+in a private local config. Generate one once with
+`node -p 'require("crypto").randomBytes(16).toString("hex")'` and reuse
+it in this workspace. Replace the example label and path.
+
+```json
+{
+  "currentFile": {
+    "tool": "reader.read_pdf_as_text",
+    "argument": "file_path",
+    "args": {"file_path": "/work/reports/depot.pdf"},
+    "revision": "pdf-reader-1",
+    "refresh": "openai-http",
+    "cacheScope": "replace-with-your-own-label"
+  }
+}
+```
+
+The label accepts 16–64 ASCII letters, digits, underscores or hyphens.
+Keep the other tool options from [the example](#check-a-local-file-before-a-follow-up).
+Use distinct labels for different accounts. Never put credentials in
+this setting. Remove it and restart to restore v0.14.0 behavior.
+
+Try the page 7 and page 11 questions above, then ask about page 11
+again. A missing page now produces a local `mcp_output_read` step in
+history. The original result stays unchanged. An already covered
+page can be used directly. On a verified page question the plugin
+keeps the reader definition and limits selection through
+`allowed_tools` where supported. This also applies when a JSON Pointer
+appends a whole page. Other explicit pointer questions keep reader
+access. A changed file still requires extraction.
+
+This option replaces the outgoing `prompt_cache_key` on matching
+primary requests. It shares a routing key across sessions for the
+same configured scope, local user, directory, workspace, file binding,
+agent, model and tool definitions. A new session still opens the file.
+The plugin never imports history from another session. A shared key
+does not guarantee a cache hit. See [Study 19](docs/prefix.md) for
+results and limits.
+
 ### Choose by size
 
 Use `autoRead` when a tool returns documents of very different sizes.
@@ -918,7 +977,8 @@ compares unchanged and edited documents. The [model decision study](docs/decisio
 tracks when GPT-5.5 followed or ignored the file hints. The
 [hybrid study](docs/hybrid.md) requires new extractions after changes
 and tests autonomous reuse on verified repeats. The [local refresh study](docs/native.md)
-uses an in-plugin tool step before inference. Earlier studies measure the immediate
+uses an in-plugin tool step before inference. The [scoped cache study](docs/prefix.md)
+checks stable definitions, routing and prior inputs. Earlier studies measure the immediate
 next request. Provider-side truncation, other transports and desktop
 rendering are outside these checks. The plugin cannot reconstruct a
 discarded image.

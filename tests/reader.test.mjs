@@ -11,7 +11,7 @@ const pages = [{ text: "开始".repeat(600) }, { text: "end" }]
 const value = { pages, full_text: pages.map(p => p.text).join("\n"), warning: "partial" }
 
 // Exercise the SDK hooks and registered tool through their public argument shapes.
-async function client(options = {}, history = [], schema = {}) {
+async function client(options = {}, history = [], schema = {}, directory = "/workspace") {
   const hooks = {}
   let reader
   const hook = async (name, fn) => { hooks[name] = fn }
@@ -25,6 +25,7 @@ async function client(options = {}, history = [], schema = {}) {
     } }
   Object.assign(source, schema)
   await setup({
+    location:{directory},
     options: { tools: [tool], onDemand: [tool], ...options },
     tool: { hook, transform: fn => fn({ get: () => undefined, add: t => { reader = t },
       list: () => [source], update: (id, change) => { if (id === source.id) change(source) } }) },
@@ -761,10 +762,10 @@ async function followFile(c, question, adjust, who = scope) {
   return {tools,text:current.content.map(p=>p.text).join(""), results:messages.slice(0,-1).map(m=>JSON.parse(m.content[0].result.value))}
 }
 
-function fileClient(currentFile, doc, history = []) {
+function fileClient(currentFile, doc, history = [], directory) {
   return client({reuseDocuments:[tool],currentFile}, history, {
     execute:async () => ({output:doc, content:[{type:"text",text:JSON.stringify(doc)}]})
-  })
+  }, directory)
 }
 
 test("an explicit current-file follow-up can skip a repeat, but a same-size edit with restored mtime must refresh", async t => {
@@ -969,4 +970,103 @@ test("only a verified numbered page may hide the reader, a pointer keeps access"
     assert.equal(part.next,chunk+1)
   }
   assert.deepEqual(JSON.parse(json),doc)
+})
+
+const cacheScope = "test-private-scope"
+async function outgoing(c, text, extras={}) {
+  const tools = {mcp_output_read:c.reader,docs_extract:c.source}
+  const history = c.history.filter(m=>m.type==="assistant").map(m=>({
+    role:"tool",content:m.content.map(({id,name,state})=>({
+      id,name,type:"tool-result",result:{type:"text",value:state.content[0].text}
+    }))
+  }))
+  if (text) {
+    c.history.push({type:"user",text})
+    history.push({role:"user",content:[{type:"text",text}]})
+  }
+  await c.context({...scope,model,tools,messages:history})
+  const last = history.at(-1)
+  const item = text ? {role:"user",content:last.content[0].text} :
+    {type:"function_call_output",call_id:last.content[0].id,output:last.content[0].result.value}
+  const body = {model:model.id,stream:true,input:[item],
+    tools:Object.keys(tools).map(name=>({type:"function",name})),...extras}
+  const event = {...scope,kind:"primary",model,request:new Request("https://example.invalid/v1/responses",
+    {method:"POST",body:JSON.stringify(body),headers:{"x-test":"preserved"}})}
+  await c.http(event)
+  assert.equal(event.request.headers.get("x-test"),"preserved")
+  return {body:await event.request.json(),history,response:event.response}
+}
+
+test("a cache scope keeps a covered page in history, restricts selection and partitions keys",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http",cacheScope}
+  const q = "Current file: show page 3"
+  async function send(change={},extra={},directory) {
+    const c = await fileClient({...rule,...change},documentPages(),[{type:"user",text:q}],directory)
+    await c.call(rule.args,"first")
+    return (await outgoing(c,q,extra)).body
+  }
+  const body = await send()
+  assert.equal(body.tools.length,2)
+  assert.deepEqual(body.tool_choice,{type:"allowed_tools",mode:"auto",tools:[{type:"function",name:"docs_extract"}]})
+  assert.equal(body.input[0].content,q)
+  assert.match(body.prompt_cache_key,/^mcp-output-[a-f0-9]{32}$/)
+  assert.equal((await send()).prompt_cache_key,body.prompt_cache_key)
+  assert.notEqual((await send({cacheScope:"second-private-scope"})).prompt_cache_key,body.prompt_cache_key)
+  assert.notEqual((await send({},{model:"other"})).prompt_cache_key,body.prompt_cache_key)
+  assert.notEqual((await send({},{},"/workspace-b")).prompt_cache_key,body.prompt_cache_key)
+  assert.notEqual((await send({revision:"v2-other"})).prompt_cache_key,body.prompt_cache_key)
+  assert.notEqual((await send({},{tools:body.tools.toReversed()})).prompt_cache_key,body.prompt_cache_key)
+  assert.equal((await send({},{tool_choice:"none"})).tool_choice,"none")
+  const restricted = {type:"allowed_tools",mode:"required",tools:[body.tools[0]]}
+  assert.deepEqual((await send({},{tool_choice:restricted})).tool_choice,restricted)
+  assert.equal((await send({},{tool_choice:{...restricted,mode:"auto"}})).tool_choice,"none")
+  await assert.rejects(send({cacheScope:""}),/scope/i)
+})
+
+test("a cache-scoped fill appends a verified read and never rewrites the earlier page",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http",cacheScope}
+  const doc = documentPages()
+  const c = await fileClient(rule,doc,[{type:"user",text:"Read page 3"}])
+  await c.call(rule.args,"initial")
+  const q = "Current file: show page 4"
+  const {history,response} = await outgoing(c,q)
+  const original = history[0].content[0].result.value
+  assert.equal(JSON.parse(original).preview.length,1)
+  const [call] = JSON.parse((await response.text()).trim().split("\n").at(-1).slice(6)).response.output
+  assert.equal(call.name,"mcp_output_read")
+  const input = JSON.parse(call.arguments)
+  assert.deepEqual(input,{ref:JSON.parse(original).ref,path:"/pages/3"})
+  const value = JSON.stringify(await c.read(input))
+  const state = {status:"completed",content:[{type:"text",text:value}],input}
+  c.history.push({type:"assistant",agent:scope.agent,content:[{type:"tool",name:call.name,id:call.call_id,state}]})
+  const next = await outgoing(c)
+  assert.equal(next.history[0].content[0].result.value,original)
+  assert.equal(next.body.tool_choice.tools.some(t=>t.name==="mcp_output_read"),false)
+  assert.equal(next.body.input[0].output,JSON.stringify(doc.pages[3]))
+  const again = await outgoing(c,q)
+  assert.equal(again.response,undefined)
+  assert.equal(again.body.prompt_cache_key,next.body.prompt_cache_key)
+  state.content[0].text = "{}"
+  await assert.rejects(outgoing(c),/stale|missing/i)
+  state.content[0].text = value
+  await writeFile(rule.args.file,"modified")
+  await assert.rejects(outgoing(c),/stale|missing/i)
+})
+
+test("only a reader continuation for the verified file turn inherits the routing key",async t=>{
+  const rule = {...await localFile(t),refresh:"openai-http",cacheScope}
+  const doc = documentPages()
+  const q = "Current file: show page 3"
+  const c = await fileClient(rule,doc,[{type:"user",text:q}])
+  await c.call(rule.args,"initial")
+  const {body,history} = await outgoing(c,q)
+  const input = {ref:JSON.parse(history[0].content[0].result.value).ref,path:"/pages",start:1,count:1}
+  const text = JSON.stringify(await c.read(input))
+  const state = {status:"completed",content:[{type:"text",text}],input}
+  c.history.push({type:"assistant",agent:scope.agent,content:[{type:"tool",name:"mcp_output_read",id:"read_1",state}]})
+  assert.equal((await outgoing(c)).body.prompt_cache_key,body.prompt_cache_key)
+  await writeFile(rule.args.file,"modified")
+  await assert.rejects(outgoing(c),/stale reader source/)
+  c.history.at(-2).text = "An unrelated question"
+  assert.equal((await outgoing(c)).body.prompt_cache_key,undefined)
 })

@@ -26,7 +26,7 @@ def schedule():
                     yield r+1, name, ("steady","edit")[case], ARMS[(j+case+2*r+offset)%4]
 
 
-def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hint=False, local_catalogs=None):
+def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hint=False, local_catalogs=None, append=False, scripted=False):
     docs = versions.controls() if docs is None else docs
     baseline = read_records("stability") if baseline is None else baseline
     catalog = baseline["1."+name+".stable"]["steps"][0]["catalog"]
@@ -39,7 +39,7 @@ def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hin
             hints.add("none")
         check(t["hint"] in hints,"Wrong hint for arm")
         if t["added"] is not None:
-            check(arm=="fill" and t["hint"]=="same" and name=="pdf-depot" and previous is not None
+            check(arm=="fill" and t["hint"]==("none" if append else "same") and name=="pdf-depot" and previous is not None
                   and previous["fileHash"]==t["fileHash"], "Unexpected expansion")
             if t["sourceHash"] is not None:
                 # Model declined a filled view. Validate it separately from the fresh delivery.
@@ -55,7 +55,7 @@ def audit(name, case, arm, turns, *, docs=None, baseline=None, allow_missing_hin
             previous = t
         delivered.append(dict(t,added=None) if i in offered else t)
     rows = versions.observations(name, case, arm, delivered, docs, local_catalogs or catalog,
-                                 autonomous=True, local=local_catalogs is not None)
+                                 autonomous=True, local=local_catalogs is not None, append=append, scripted=scripted)
     # The initially visible page can disappear after an additional API call.
     # Recoveries count only if the actual current page reaches the answer request.
     seen = {}

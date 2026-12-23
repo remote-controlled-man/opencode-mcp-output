@@ -54,7 +54,7 @@ def controls():
     return docs
 
 
-def observations(name,case,arm,turns,docs,catalog, *, autonomous=False, local=False):
+def observations(name,case,arm,turns,docs,catalog, *, autonomous=False, local=False, append=False, scripted=False):
     check(len(turns)==3,"Missing questions")
     hashes = [t["fileHash"] for t in turns]
     check(all(re.fullmatch("[a-f0-9]{64}",v) for v in hashes) and hashes[1]==hashes[2] and
@@ -87,20 +87,21 @@ def observations(name,case,arm,turns,docs,catalog, *, autonomous=False, local=Fa
         read = any(s["action"]=="read" for s in steps)
         check([s["action"] for s in steps]==(["source"] if fresh_call and not local else [])+
               (["read"] if read else [])+["answer"],"Wrong sequence")
-        check(all(s["catalog"]==(catalog[i] if local else catalog) and s["prior"]==prior and s["model"].startswith("gpt-5.5-")
+        check(all(s["catalog"]==(catalog[i] if local else catalog) and s["prior"]==prior
+                  and (s["model"]=="local" if scripted else s["model"].startswith("gpt-5.5-"))
                   and s["tier"] in ("default",None) and (s["action"]=="read")==("read" in s)==("result" in s)
                   and all(type(s[k]) is int and s[k]>=0 for k in ("ms","input","cached","output"))
                   and s["cached"]<=s["input"]<272000 and s["output"]<=512 for s in steps)
               and all(s["status"]=="completed" for s in steps[:-1])
               and steps[-1]["status"] in ("completed","incomplete") and isinstance(t["answer"],str)
-              and type(t["ms"]) is int and 0<sum(s["ms"] for s in steps)<=t["ms"]+2,
+              and type(t["ms"]) is int and (0 if scripted else 1)<=sum(s["ms"] for s in steps)<=t["ms"]+2,
               "Inconsistent history, timing or usage")
-        prior += len(steps)-1 + int(local and fresh_call)
+        prior += len(steps)-1 + int(local and fresh_call) + int(append and t["added"] is not None)
         if latest is not None and not fresh_call:
             expected = parse(origin["initial"])
             if t["added"] is not None:
                 check(arm=="fill" and name=="pdf-depot","Unexpected expansion")
-                if not read:
+                if not read and not append:
                     expected["preview"].append(t["added"])
             check(expected==parse(t["initial"]),"Old result changed")
         else:

@@ -393,6 +393,40 @@ tool. The [implementation](../refresh.mjs) uses the following sequence.
    turn per session. The WebSocket hook rejects pending local opens.
    Other providers and transports are outside the supported scope.
 
+#### Scoped cache reuse
+
+[Study 19](prefix.md) adds an explicit `currentFile.cacheScope` to
+the HTTP path. The operator supplies a stable, private, per-user
+label. For matching primary requests the hook replaces
+`prompt_cache_key` with an opaque hash over this label, OS user ID
+where available, OpenCode directory and workspace ID, the pinned
+file identity, agent, model and ordered tools. The file identity
+includes the tool, argument name and values, and revision. Content
+changes still trigger the full version check. The key carries no
+authority to read data. Only the local session can supply a result.
+
+A verified follow-up keeps the original question. When a selection
+would enlarge the old preview, the plugin dispatches a single
+`mcp_output_read` step with a fresh `call_mcp_append_` ID, using the
+original reference and resolved pointer. The reader follows normal
+host permissions. Before the next inference the plugin matches the
+completed record, visible source, exact field value and current file
+version. The appended call stays in host history. A rejected or
+changed result stops the turn. Context compaction can still remove
+prior evidence and force another open. On a model-initiated read
+from the latest pinned source during a current-file turn, the hook
+checks the visible source and file version again before applying the
+same key to the continuation.
+
+For an already visible numbered page or a newly appended page,
+the outgoing catalog remains intact. With an automatic choice among
+named functions and custom tools, the HTTP hook excludes the reader
+from `allowed_tools`. An existing allowlist can only shrink. When no
+automatic option remains it selects `none`. Explicit requirements,
+unsupported tool types and forced choices take precedence. Other
+permitted tools can still reopen the source. Neither routing nor
+reader selection guarantees a correct or inexpensive answer.
+
 **Trust and time limits.** Configuring a path explicitly allows local
 file reads, including before the parser runs. Use trusted directories,
 stable access rights and a deterministic read-only parser. A digest

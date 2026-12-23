@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { binding, observeFile, version } from "./file.mjs"
-import { localPrefix, localRefresh, refreshTarget } from "./refresh.mjs"
+import { localPrefix, pagePrefix, localRefresh, refreshTarget } from "./refresh.mjs"
 import { restoreFullText } from "./restore.mjs"
 import { createHook, selectedTool } from "./adapter.mjs"
 
@@ -303,7 +303,7 @@ export async function setup(ctx) {
   const stable = ctx.options.stableReader === true || aware.size > 0 || reuse.size > 0
   const file = binding(ctx.options.currentFile,reuse,documentKey)
   if (enforce && !file) throw new Error("Invalid local refresh binding")
-  const refresh = enforce && await localRefresh(ctx)
+  const refresh = enforce && await localRefresh(ctx,file)
   let target
   function mark(event, tool, index, compact) {
     const { result } = event
@@ -322,8 +322,9 @@ export async function setup(ctx) {
   async function records(scope) {
     const rows = new Map()
     const seen = new Set()
-    let previous, latest
+    let previous, latest, active, continuation
     for (const message of await ctx.session.context({sessionID: scope.sessionID})) {
+      if (refresh.stable && message.type === "user") active = message.text?.startsWith("Current file: ")
       const prompt = previous?.type === "user" ? previous.text : undefined
       previous = message
       if (message.type !== "assistant") continue
@@ -337,6 +338,9 @@ export async function setup(ctx) {
         }
         seen.add(part.id)
         const { metadata, content, input } = part.state
+        if (active && part.name === NAME && input?.ref && rows.get(latest)?.ref === input.ref) {
+          continuation = {id:part.id,source:rows.get(latest)}
+        }
         if (reuse.size && part.name === NAME && !metadata?.truncated && typeof input?.ref === "string" &&
             typeof input.path === "string" && Object.keys(input).length === 2 &&
             content?.length === 1 && content[0].type === "text") {
@@ -400,7 +404,7 @@ export async function setup(ctx) {
       const row = rows.get(latest)
       if (row?.tool === file.tool && typeof row.version === "string" && row.version) row.follow = previous.text
     }
-    return {rows,question:previous?.type === "user" ? previous.text : undefined}
+    return {rows,continuation,question:previous?.type === "user" ? previous.text : undefined}
   }
   await ctx.tool.transform(editor => {
     if (editor.get(NAME)) return
@@ -426,18 +430,19 @@ export async function setup(ctx) {
       last.content.find(p => p.type === "text" && p.text.startsWith("Current file: "))
     const issued = refresh && refresh.expected(request)
     const local = refresh && last?.role === "tool" &&
-      last.content.find(p => p.type === "tool-result" && p.id?.startsWith(localPrefix))
+      last.content.find(p => p.type === "tool-result" && (p.id?.startsWith(localPrefix) || (refresh.stable && p.id?.startsWith(pagePrefix))))
     if (issued && issued!==local?.id) throw new Error("Missing local refresh result")
     const required = refresh && (local || prompt)
     if (request.tools[NAME]?.description !== description) {
       if (required) throw new Error("Reader unavailable for local refresh")
       return
     }
-    let rows, question
+    let rows, question, continuation
     try {
       const recorded = await records(request)
       rows = recorded.rows
       question = recorded.question
+      continuation = recorded.continuation
     } catch {
       if (required) throw new Error("History unavailable for local refresh")
       delete request.tools[NAME]
@@ -467,13 +472,40 @@ export async function setup(ctx) {
         }
       }
     }
-    if (local && (receipt?.tool!==file.tool || !receipt.version || await version(file)!==receipt.version)) {
-      throw new Error("Missing or stale local refresh result")
+    if (local) {
+      const appended = local.id.startsWith(pagePrefix)
+      const source = appended ? history.get(receipt?.read?.ref) : receipt
+      if (source?.tool!==file.tool || !source.version || await version(file)!==source.version ||
+          (appended && history.get(source.key + receipt.read.path)!==local.id)) {
+        throw new Error("Missing or stale local refresh result")
+      }
+      if (refresh.stable) refresh.answer(request,{id:local.id,covered:appended && /^\/pages\/\d+$/.test(receipt.read.path)})
+    } else if (continuation && last?.role==="tool" && last.content.at(-1)?.id===continuation.id) {
+      // Keep the same partition after a model-initiated read of the current file.
+      const {source,id} = continuation
+      if (source.tool===file.tool && source.version) {
+        if (history.get(source.ref)!==source || await version(file)!==source.version) {
+          throw new Error("Missing or stale reader source")
+        }
+        refresh.answer(request,{id})
+      }
     }
     if (prompt) {
       const view = current && (file.fill ? fillView(current.row, history, limit) : current.row.view)
       const stamp = (view || refresh) && await version(file)
       if (view && prompt.text === current.row.follow && stamp === current.row.version) {
+        if (refresh.stable) {
+          if (view===current.row.view) {
+            refresh.answer(request,{question,covered:file.fill && current.row.path && !question.includes("`")})
+          } else {
+            // Append through the host reader so later turns retain the exact
+            // earlier transcript, including the authorized result.
+            const added = JSON.parse(view).preview.at(-1)
+            const input = JSON.stringify({ref:current.row.ref,path:added.resolvedPath ?? added.path})
+            refresh.open(request,question,{name:NAME,input,code:false})
+          }
+          return
+        }
         current.block[current.key] = view
         // Only a verified, single numbered page can make the reader redundant.
         // Leave explicit pointers, partial views and other turns untouched.

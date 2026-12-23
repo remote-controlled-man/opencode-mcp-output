@@ -428,8 +428,8 @@ class Compatibility(unittest.TestCase):
         doc["total_pages"] = 9
         edited = deepcopy(doc)
         edited["pages"][4]["text"] = "x"*2600
-        for code in (False,True):
-            with TemporaryDirectory() as home, self.subTest(code=code):
+        for code,stable in ((False,False),(True,False),(False,True),(True,True)):
+            with TemporaryDirectory() as home, self.subTest(code=code,stable=stable):
                 path = Path(home).resolve()/"volume.json"
                 args = {"file":str(path)}
                 cmd = {"volume":[sys.executable, "-I", fixture.__file__, "volume", "{receipt}", str(path)]}
@@ -438,16 +438,43 @@ class Compatibility(unittest.TestCase):
                                            revision="1",refresh="openai-http")
                 program = "return await tools.volume.extract("+json.dumps(args,separators=(",",":"))+")" if code else None
                 path.write_text(json.dumps(doc))
-                for turn,page in enumerate((3,5,5)):
-                    if turn==2:
+                sequence = (3,5,5,5) if stable else (3,5,5)
+                if stable:
+                    opts["currentFile"]["cacheScope"] = "opencode-test-account"
+                prior = []
+                for turn,page in enumerate(sequence):
+                    if turn==len(sequence)-1:
                         path.write_text(json.dumps(edited))
                     frames = []
-                    receipts, output = driver.run(cmd,[("volume","extract",args)],program,opts,follow=lambda b:frames.append(b),
+                    def follow(body):
+                        frames.append(body)
+                        if stable and turn==0 and len(frames)==1:
+                            view = driver.parse(body["input"][-1]["output"])
+                            return {"ref":view["ref"],"path":"/total_pages"}
+                    receipts, output = driver.run(cmd,[("volume","extract",args)],program,opts,follow=follow,
                                                   prompt=f"Current file: show page {page}",
                                                   dialogue=(home,turn,False),max_bytes=64000,native=True)
-                    self.assertEqual(receipts,[] if turn==1 else ["extract"])
-                    self.assertEqual(len(frames),1)
+                    self.assertEqual(receipts,["extract"] if turn in (0,len(sequence)-1) else [])
+                    self.assertEqual(len(frames),2 if stable and turn==0 else 1)
                     preview = driver.parse(output)["preview"]
+                    if stable:
+                        if not turn:
+                            key,tools = frames[0]["prompt_cache_key"], frames[0]["tools"]
+                            self.assertRegex(key,r"^mcp-output-[a-f0-9]{32}$")
+                            self.assertEqual(driver.parse(frames[-1]["input"][-1]["output"]),9)
+                        for frame in frames:
+                            self.assertEqual(frame.get("prompt_cache_key"),key)
+                            self.assertEqual(frame["tools"],tools)
+                            items = [{k:v for k,v in p.items() if k!="id"}for p in frame["input"]]
+                            self.assertTrue(items[:len(prior)]==prior,"History changed")
+                            prior = items
+                        self.assertEqual([p["value"] for p in preview],[edited["pages"][4] if turn==3 else doc["pages"][2]])
+                        fills=[p["output"] for p in items if "output" in p and p.get("call_id","").startswith("call_mcp_append_")]
+                        self.assertEqual([driver.parse(x)for x in fills],[doc["pages"][4]] if turn else [])
+                        if turn in (1,2):
+                            self.assertEqual(frame["tool_choice"]["type"],"allowed_tools")
+                            self.assertNotIn("mcp_output_read",[t["name"]for t in frame["tool_choice"]["tools"]])
+                        continue
                     self.assertEqual([p["value"] for p in preview],
                                      [[doc["pages"][2]], [doc["pages"][2],doc["pages"][4]],
                                       [edited["pages"][4]]][turn])

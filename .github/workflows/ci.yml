@@ -83,6 +83,9 @@ jobs:
           python3 -m unittest -v tests.longtext.test_native
           python3 -m tests.longtext.native > "$RUNNER_TEMP/native.md"
           diff -u docs/native-tables.md "$RUNNER_TEMP/native.md"
+          python3 -m unittest -v tests.longtext.test_prefix
+          python3 -m tests.longtext.prefix > "$RUNNER_TEMP/prefix.md"
+          diff -u docs/prefix-tables.md "$RUNNER_TEMP/prefix.md"
 
   compatibility:
     name: OpenCode ${{ matrix.version }}
