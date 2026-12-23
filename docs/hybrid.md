@@ -1,7 +1,7 @@
 # Study 17 · Can enforced refresh preserve the savings from autonomous reuse?
 
 [All 216 question results](hybrid-tables.md) · [Session records](../evidence/hybrid.jsonl) ·
-[Method](#method) · [Reproduction](#reproduce) · [Plugin configuration](../README.md#check-a-local-file-before-a-follow-up)
+[Method](#method) · [Reproduction](#reproduce) · [Plugin configuration](guide.md#check-a-local-file-before-a-follow-up)
 
 ## Decision
 

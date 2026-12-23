@@ -1,6 +1,6 @@
 # Study 12 · Can local previews avoid the cost of selecting fields up front?
 
-[Configure the plugin](../README.md#choose-a-preview-after-the-result-arrives) ·
+[Configure the plugin](guide.md#choose-a-preview-after-the-result-arrives) ·
 [Measured tables](auto-tables.md) · [Public records](../evidence/auto.jsonl) ·
 [Reproduction](#reproduce)
 

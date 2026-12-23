@@ -190,7 +190,7 @@ memory budget, line limit and maximum source size before changing them.
   an additional turn, multiply its token cost by the observed bytes per
   token and round conservatively. Chinese text, OCR, formatted JSON,
   repeated previews or multiple reads can change the result. If the
-  exact target is known at the source, [project it directly](../README.md#read-fields-or-pages-on-demand).
+  exact target is known at the source, [project it directly](guide.md#read-fields-or-pages-on-demand).
 
 ## Reproduce
 

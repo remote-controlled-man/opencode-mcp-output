@@ -1,6 +1,6 @@
 # When does reading only part of a result save tokens?
 
-[Use the reader](../README.md#read-fields-or-pages-on-demand) · [Study 2](internal.md) · [Counts by case](demand-tables.md) · [Observed calls](../evidence/demand.jsonl) · [Reproduce](#reproduce)
+[Use the reader](guide.md#read-fields-or-pages-on-demand) · [Study 2](internal.md) · [Counts by case](demand-tables.md) · [Observed calls](../evidence/demand.jsonl) · [Reproduce](#reproduce)
 
 **One extra model round outweighed the smaller output in every eligible
 case we measured.** With OpenCode 2.6.6 and the full uncached request

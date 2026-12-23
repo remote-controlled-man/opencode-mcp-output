@@ -1,7 +1,7 @@
 # Study 19 · Can stable tools and history recover cache hits?
 
 [Results by question and tool](prefix-tables.md) · [Pilot data](../evidence/prefix.jsonl) ·
-[Scripted checks](../evidence/prefix-local.jsonl) · [Configuration](../README.md#keep-tools-and-prior-questions-stable) · [Reproduce](#reproduce)
+[Scripted checks](../evidence/prefix-local.jsonl) · [Configuration](guide.md#keep-tools-and-prior-questions-stable) · [Reproduce](#reproduce)
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # Study 9 · Selecting MCP fields in the source call
 
-[Configuration and examples](../README.md#select-fields-in-the-source-call) ·
+[Configuration and examples](guide.md#select-fields-in-the-source-call) ·
 [Results](first-tables.md) · [Captures](../evidence/first.jsonl) ·
 [Runner](../tests/longtext/first_run.py) · [Offline checks](../tests/longtext/first.py)
 

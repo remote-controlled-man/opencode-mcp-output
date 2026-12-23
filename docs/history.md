@@ -1,6 +1,6 @@
 # Study 14 · Can visible document history make follow-up questions cheaper and faster?
 
-[Configuration](../README.md#reuse-a-document-across-questions) ·
+[Configuration](guide.md#reuse-a-document-across-questions) ·
 [Measured tables](history-tables.md) · [Public records](../evidence/history.jsonl) ·
 [Reproduction](#reproduce)
 

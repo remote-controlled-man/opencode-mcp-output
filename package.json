@@ -1,7 +1,7 @@
 {
   "name": "opencode-mcp-output",
   "version": "0.15.0",
-  "description": "Keep MCP text, files and structured results together in OpenCode Direct and Code Mode.",
+  "description": "Replyfold keeps MCP text, images and structured JSON together in OpenCode Direct and Code Mode.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -13,7 +13,9 @@
     "file.mjs",
     "restore.mjs",
     "reader.mjs",
-    "refresh.mjs"
+    "refresh.mjs",
+    "docs/assets/replyfold.svg",
+    "docs/assets/routes.svg"
   ],
   "license": "MIT",
   "repository": {
@@ -24,7 +26,9 @@
     "opencode",
     "opencode-plugin",
     "mcp",
-    "structured-content"
+    "structured-content",
+    "code-mode",
+    "model-context-protocol"
   ],
   "scripts": {
     "test": "node --test tests/*.test.mjs",

@@ -1,6 +1,6 @@
 # Study 10 · Can GPT-5.5 choose useful fields on the first MCP call?
 
-[Plugin configuration](../README.md#select-fields-in-the-source-call) ·
+[Plugin configuration](guide.md#select-fields-in-the-source-call) ·
 [Runner](../tests/longtext/picks_run.py) · [Offline checks](../tests/longtext/picks.py)
 
 [Study 11](guarded.md) repeats the inline and first-call arms and adds

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1100 242" width="1100" height="242" role="img" aria-labelledby="title desc">
+  <title id="title">ECharts MCP in OpenCode 2.6.6</title>
+  <desc id="desc">Direct omits the structured object. Code Mode omits standalone SVG. With Replyfold both routes carry SVG, PNG and JSON.</desc>
+  <defs>
+    <g id="svg"><rect width="106" height="54" rx="11" fill="#dcd5ff"/><text x="53" y="35">SVG</text></g>
+    <g id="png"><rect width="106" height="54" rx="11" fill="#a4f1db"/><text x="53" y="35">PNG</text></g>
+    <g id="json"><rect width="106" height="54" rx="11" fill="#ffd4b6"/><text x="53" y="35">JSON</text></g>
+    <g id="missing"><rect width="106" height="54" rx="11" fill="none" stroke="#9ca6bf" stroke-width="2" stroke-dasharray="6 5"/><path d="M44 27h18" stroke="#697491" stroke-width="3"/></g>
+  </defs>
+  <rect width="1100" height="242" rx="20" fill="#f3f5fa"/>
+  <g font-family="Helvetica Neue, Arial, sans-serif" fill="#171d39" font-size="25" font-weight="bold">
+    <text x="36" y="106">Direct</text>
+    <text x="36" y="191">Code Mode</text>
+    <g text-anchor="middle">
+      <text x="366" y="44" font-size="23" fill="#455071">OpenCode 2.6.6</text>
+      <text x="868" y="44" font-size="23" fill="#455071">+ Replyfold</text>
+      <rect x="666" y="60" width="400" height="162" rx="18" fill="#1a2040"/>
+      <g transform="translate(189 71)">
+        <use xlink:href="#svg"/><use xlink:href="#png" x="124"/><use xlink:href="#missing" x="248"/>
+        <use xlink:href="#missing" y="85"/><use xlink:href="#png" x="124" y="85"/><use xlink:href="#json" x="248" y="85"/>
+      </g>
+      <g transform="translate(689 71)">
+        <use xlink:href="#svg"/><use xlink:href="#png" x="124"/><use xlink:href="#json" x="248"/>
+        <use xlink:href="#svg" y="85"/><use xlink:href="#png" x="124" y="85"/><use xlink:href="#json" x="248" y="85"/>
+      </g>
+      <path d="M573 98h61m-12-12 12 12-12 12m-49 73h61m-12-12 12 12-12 12" stroke="#5b5bb4" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" fill="none"/>
+    </g>
+  </g>
+</svg>

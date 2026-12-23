@@ -1,6 +1,6 @@
 # How much repeated text is inside one JSON result?
 
-[Setup and recovery](../README.md#compact-repeated-full-text) · [All counts](longtext-tables.md) · [Paired evidence](../evidence/internal.jsonl) · [Reproduce](longtext-methods.md)
+[Setup and recovery](guide.md#compact-repeated-full-text) · [All counts](longtext-tables.md) · [Paired evidence](../evidence/internal.jsonl) · [Reproduce](longtext-methods.md)
 
 **In 12 cases, v0.3.0 with `compactFullText` used 13,488 tool text tokens
 versus 21,374 with v0.2.0.** Of the 7,886 saved, 1,361 came from formatting

@@ -112,7 +112,7 @@ belongs on the server command. No permissions are granted by this entry.
 ```
 
 Enable only tools whose text, files and structured data may be shared.
-See [the metadata and privacy notes](../README.md#privacy-and-scope).
+See [the metadata and privacy notes](guide.md#privacy-and-scope).
 
 ## Reproduction
 

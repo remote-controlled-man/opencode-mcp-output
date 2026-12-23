@@ -1,6 +1,6 @@
 # Study 11 · Should guarded first reads be the default?
 
-[Configuration](../README.md#keep-the-full-result-when-no-fields-are-selected) ·
+[Configuration](guide.md#keep-the-full-result-when-no-fields-are-selected) ·
 [Measured tables](guarded-tables.md) · [Public records](../evidence/guarded.jsonl) ·
 [Offline checks](../tests/longtext/picks.py) · [Reproduction](#reproduce)
 

@@ -1,6 +1,6 @@
 # What does a follow-up read cost after prompt caching?
 
-[Configure the reader](../README.md#reduce-follow-up-requests) · [Previous study](on-demand.md) · [API usage](usage-tables.md) · [Local counts](cache-tables.md) · [Reproduce](#reproduce)
+[Configure the reader](guide.md#reduce-follow-up-requests) · [Previous study](on-demand.md) · [API usage](usage-tables.md) · [Local counts](cache-tables.md) · [Reproduce](#reproduce)
 
 ## Study 4 · Two targets in one result
 

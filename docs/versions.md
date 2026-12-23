@@ -1,6 +1,6 @@
 # Study 15 · Can a verified file version save a source call without losing the next answer?
 
-[Configure one file](../README.md#check-a-local-file-before-a-follow-up) ·
+[Configure one file](guide.md#check-a-local-file-before-a-follow-up) ·
 [Measured tables](versions-tables.md) · [Dialogues](../evidence/versions.jsonl) ·
 [Source controls](../evidence/version-sources.jsonl) · [Reproduction](#reproduce)
 

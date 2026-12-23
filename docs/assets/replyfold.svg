@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">Replyfold · OpenCode MCP Output</title>
+  <desc id="desc">Three overlapping cards for text, images and JSON fit into a single folded envelope.</desc>
+  <defs>
+    <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#a8abde" opacity=".25"/>
+    </pattern>
+    <linearGradient id="bg" x2="1" y2=".2">
+      <stop stop-color="#101324"/><stop offset=".6" stop-color="#171b35"/><stop offset="1" stop-color="#20264a"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".2" y2="1">
+      <stop stop-color="#f5f4ff"/><stop offset="1" stop-color="#bfc5ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" rx="24" fill="url(#bg)"/>
+  <path d="M528 0h640q32 0 32 32v236q0 32-32 32H528z" fill="url(#paper)"/>
+  <g fill="none" stroke="#999fe1" opacity=".32">
+    <ellipse cx="889" cy="155" rx="267" ry="94" transform="rotate(-13 889 155)"/>
+    <ellipse cx="889" cy="155" rx="272" ry="103" transform="rotate(13 889 155)"/>
+  </g>
+  <path fill="#73e6c3" d="m653 68 4 13 13 4-13 4-4 13-4-13-13-4 13-4zm464 113 3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
+  <g transform="translate(80 60)">
+    <path fill="#72e7c3" d="M0 0h29L15 16 0 9z"/>
+    <path fill="#a99cff" d="M0 11l14 7 15-15v19H0z"/>
+    <text x="44" y="19" fill="#d5d9ff" font-family="Menlo, monospace" font-size="18" letter-spacing="3">OPENCODE PLUGIN</text>
+    <text x="-5" y="119" fill="#fbfaff" font-family="Helvetica Neue, Arial, sans-serif" font-size="100" font-weight="700" letter-spacing="-5">Replyfold</text>
+    <g font-family="Menlo, monospace" font-size="23">
+      <text y="171" fill="#fbfaff">MCP</text>
+      <path d="M65 163h46m-9-9 9 9-9 9" fill="none" stroke="#949ac5" stroke-width="2.5"/>
+      <g transform="translate(136)">
+      <text y="171" fill="#bdb2ff">Text</text>
+      <text x="76" y="171" fill="#8c94bf">+</text>
+      <text x="110" y="171" fill="#73e6c3">Image</text>
+      <text x="201" y="171" fill="#8c94bf">+</text>
+      <text x="235" y="171" fill="#ffb17b">JSON</text>
+      </g>
+    </g>
+  </g>
+  <g stroke="#151b33" stroke-width="5" stroke-linejoin="round">
+    <path d="M720 149 876 63l156 86v104H720z" fill="#6f75aa"/>
+    <g transform="translate(704 94) rotate(-14)">
+      <rect width="136" height="148" rx="17" fill="#b6a7ff"/>
+      <path d="M24 27h48M24 43h48M24 59h32" stroke-width="7" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(804 37) rotate(-3)">
+      <rect width="141" height="201" rx="17" fill="#73e6c3"/>
+      <rect x="30" y="22" width="79" height="60" rx="8" fill="none"/>
+      <path d="m32 71 26-25 20 20 12-10 18 19v5H32z" fill="#151b33" stroke="none"/>
+      <circle cx="88" cy="39" r="6" fill="#151b33" stroke="none"/>
+    </g>
+    <g transform="translate(936 46) rotate(14)">
+      <rect width="131" height="150" rx="17" fill="#ffb17b"/>
+      <path d="M52 18q-12 0-12 10v8q0 9-10 10 10 1 10 10v8q0 10 12 10m27-56q12 0 12 10v8q0 9 10 10-10 1-10 10v8q0 10-12 10" stroke-width="7" stroke-linecap="round" fill="none"/>
+    </g>
+    <path d="m720 144 156 73 156-73v111q0 13-13 13H733q-13 0-13-13z" fill="url(#fold)"/>
+    <path d="m726 264 122-60m177 60-122-60" fill="none" stroke="#9299db" stroke-width="3"/>
+  </g>
+</svg>

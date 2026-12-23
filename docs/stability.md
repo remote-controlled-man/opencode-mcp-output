@@ -1,6 +1,6 @@
 # Study 13 · Can a stable tool catalog make source hits useful for routing?
 
-[Configuration](../README.md#keep-the-reader-stable-and-use-source-cache-hits) ·
+[Configuration](guide.md#keep-the-reader-stable-and-use-source-cache-hits) ·
 [Measured tables](stability-tables.md) · [Session records](../evidence/stability.jsonl) ·
 [Reproduction](#reproduce)
 

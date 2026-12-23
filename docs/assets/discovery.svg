@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="316" viewBox="0 0 1000 316" role="img" aria-labelledby="title desc">
+  <title id="title">Estimated tokens with and without on-demand discovery</title>
+  <desc id="desc">The full catalog used 766,900 tokens. Deferring MCP tools used 662,170 including 75,858 extra tokens. Deferring additional host functions used 302,350 including 30,882 extra tokens.</desc>
+  <rect width="1000" height="316" rx="18" fill="#151a33"/>
+  <g font-family="Helvetica Neue, Arial, sans-serif" fill="#f7f7ff">
+    <text x="32" y="45" font-size="25" font-weight="bold">Local token estimates</text>
+    <g font-size="18">
+      <rect x="482" y="29" width="16" height="16" rx="3" fill="#70e5c3"/>
+      <text x="508" y="44">Indexed requests</text>
+      <rect x="688" y="29" width="16" height="16" rx="3" fill="#ffb17b"/>
+      <text x="714" y="44">Schema loads + history</text>
+    </g>
+    <g stroke="#484d6c">
+      <path d="M180 72v194"/>
+      <path d="M340 72v194m160-194v194m160-194v194m160-194v194" stroke-dasharray="4 6"/>
+    </g>
+    <g font-size="21">
+      <text x="32" y="109">Full catalog</text>
+      <text x="32" y="177">MCP only</text>
+      <text x="32" y="245">Functions</text>
+    </g>
+    <path fill="#b7b0ff" d="M180 81h640v40H180z"/>
+    <path fill="#70e5c3" d="M180 149h489.29v40H180zM180 217h226.55v40H180z"/>
+    <path fill="#ffb17b" d="M669.29 149h63.31v40h-63.31zM406.55 217h25.77v40h-25.77z"/>
+    <g font-size="23" font-weight="bold" text-anchor="end">
+      <text x="963" y="109">766,900</text>
+      <text x="963" y="177">662,170</text>
+      <text x="963" y="245">302,350</text>
+    </g>
+    <g font-size="16" fill="#c2c7e9" text-anchor="middle">
+      <text x="180" y="293">0</text>
+      <text x="340" y="293">25%</text>
+      <text x="500" y="293">50%</text>
+      <text x="660" y="293">75%</text>
+      <text x="820" y="293">100%</text>
+    </g>
+  </g>
+</svg>

@@ -61,7 +61,7 @@ selection does not show that the policy prevents malformed calls.
 ## Decision rule
 
 For a tool already listed in `tools` and `onDemand`, add
-[`maxStepMs` in `autoRead`](../README.md#use-cache-and-latency-feedback).
+[`maxStepMs` in `autoRead`](guide.md#use-cache-and-latency-feedback).
 The plugin reads the assistant message containing the matching source
 call. It uses no per-user profile and writes no telemetry. A later
 assistant message cannot retroactively change the signal. The reference

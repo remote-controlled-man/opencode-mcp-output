@@ -1,7 +1,7 @@
 # Study 16 · Will GPT-5.5 reopen a file when it changes?
 
 [Question-level results](decisions-tables.md) · [Session records](../evidence/decisions.jsonl) ·
-[Method](#method) · [Reproduction](#reproduce) · [Configuration](../README.md#check-a-local-file-before-a-follow-up)
+[Method](#method) · [Reproduction](#reproduce) · [Configuration](guide.md#check-a-local-file-before-a-follow-up)
 
 ## Decision
 

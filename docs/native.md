@@ -1,7 +1,7 @@
 # Study 18 · Can OpenCode refresh a changed file before inference?
 
 [Results and individual questions](native-tables.md) · [Session records](../evidence/native.jsonl) ·
-[Configuration](../README.md#require-a-local-refresh-before-answering) · [Reproduce](#reproduce)
+[Configuration](guide.md#require-a-local-refresh-before-answering) · [Reproduce](#reproduce)
 
 ## Decision
 
