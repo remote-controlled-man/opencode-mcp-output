@@ -1,0 +1,149 @@
+// Only the disposable two-request OpenCode benchmark installs this hook.
+import { appendFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { choose,tokens } from "./meter.mjs"
+import { evidence as sourceEvidence,accepts } from "./source.mjs"
+import { obligations } from "./terms.mjs"
+import { direct,standing,ordinary } from "./scope.mjs"
+import { splitPlan,splitSettle } from "./split.mjs"
+import { confidence,budget,observe } from "./confidence.mjs"
+import { normalize } from "./local_cues.mjs"
+import { infer,decide,feedback } from "./intent.mjs"
+import { fresh,plan,settle } from "./phase.mjs"
+
+const slot=(e,s)=>"stage:"+createHash("sha256").update(JSON.stringify(
+  [e.sessionID,e.agent,s.epoch,s.grants.map(g=>[g.name,g.args])])).digest("hex")
+
+function historical(t,id){
+  const a=t.full.input
+  const i=a.findIndex(x=>x.type==="function_call_output" && x.call_id===id)
+  const call=a[i-1]
+  return t.d.share && i>=1 && i<a.findLastIndex(x=>x.role==="user") &&
+    t.trusted.has(id) && call.type==="function_call" && call.call_id===id &&
+    a[i].output!=="Snapshot unavailable" && a[i].output!==t.sent.input[i].output &&
+    t.scope.grants.some(g=>g.name===call.name && g.args===call.arguments)
+}
+
+async function allowed(ctx,e,scope){
+  for(const g of scope.grants){
+    const a=JSON.parse(g.args)
+    const resource=a.path??a.file_path??a.uri??a.url
+    if(!resource)return false
+    try{
+      for(const r of ["*",resource])
+        await ctx.permission.assert({sessionID:e.sessionID,agent:e.agent,action:g.name,resources:[r]})
+    }catch(err){
+      if(err?.name==="Tool.Error" || err?._tag==="Tool.Error")return false
+      throw err
+    }
+  }
+  return true
+}
+
+function matches(t,e,scope,stage,version){
+  return t && t.sessionID===e.sessionID && t.agent===e.agent &&
+    typeof scope.message==="string" && scope.message.length>0 && t.message===scope.message &&
+    t.stage===stage && Number.isSafeInteger(version) && version>=0 &&
+    version===scope.generation && t.generation===version &&
+    typeof t.job==="string" && t.job.length>0 && t.job.length<=64
+}
+
+export async function attachPhase(ctx,config){
+  const intent=config.policy==="intent"
+  const owned=intent && !!config.lease
+  const risk=owned && config.risk===true
+  const split=risk && config.split===true
+  const scoped=split && config.scoped===true
+  const source=scoped && config.source===true
+  const terms=source && config.terms===true
+  let pending,first
+  await ctx.session.hook("http.response",async e=>{
+    if(e.kind!=="primary" || !pending)return
+    const t=pending
+    if(t.loading || t.responding)throw Error("Concurrent response")
+    if(e.request.url!==t.url || slot(e,t.scope)!==t.key || !e.response.ok)
+      throw Error("Phase mismatch")
+    t.responding=true
+    const id=e.response.headers.get("x-lab-restore")
+    const control=id?tokens(JSON.stringify({restore:id})):0
+    let denied=false,extra=0
+    if(id){
+      if(control>32)throw Error("Oversize selector")
+      const body=JSON.stringify(t.full)
+      config.beginRetry?.()
+      denied=!historical(t,id) || !await allowed(ctx,e,t.scope)
+      // A second live pass can catch changes between resources. This is
+      // not an atomic grant. Keep unversioned trials on loopback only.
+      if(intent)denied ||= !await allowed(ctx,e,{grants:[...t.scope.grants].reverse()})
+      else denied ||= !Number.isSafeInteger(t.version) || t.version!==config.revision?.()
+      if(!denied){
+        const response=await fetch(t.url,{method:"POST",redirect:"error",
+          headers:{"Content-Type":"application/json",...(owned?{"X-Lab-Lease":config.lease}:{})},body})
+        if(!response.ok || response.headers.has("x-lab-restore"))throw Error("Replay failed")
+        e.response=response
+        extra=t.costs[0]+control+tokens("OK")
+      }
+    }
+    if(denied)t.state=config.policy==="signal" && t.state.veto?{...fresh(),veto:true}:fresh()
+    else settle(t.state,t.d,extra)
+    if(split && !denied)splitSettle(t.state,t.d,extra)
+    else if(risk && !denied)observe(t.state,t.d.i,t.d.reason,extra,t.costs[0],t.d.gain)
+    else if(intent && !denied)feedback(t.state,t.d.i,t.d.reason,extra,owned)
+    if(extra && config.policy==="signal")t.state.veto=true
+    await ctx.storage.set(t.slot,t.state)
+    const {d,costs,index,ms,state}=t
+    appendFileSync(config.report,JSON.stringify({d,costs,index,ms,id,control,extra,denied,state})+"\n",{mode:0o600})
+    first=d.i===0?{key:t.key,allow:d.share && !id}:undefined
+    pending=undefined
+  },{providerID:"openai"})
+  return async(e,scope,trusted,views)=>{
+    if(pending)throw Error("Concurrent phase")
+    const key=slot(e,scope)
+    const url=e.request.url
+    const u=new URL(url)
+    if(u.protocol!=="http:" || u.hostname!=="127.0.0.1" || u.pathname!=="/v1/responses")
+      throw Error("Isolated loopback required")
+    pending={loading:true}
+    const version=config.revision?.()
+    const start=performance.now()
+    const stage=first?1:0
+    const signal=config.policy==="signal"
+    const ticket=signal?config.signal?.():null
+    const valid=matches(ticket,e,scope,stage,version) && ["compact","original"].includes(ticket.history)
+    const storageKey=terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
+    const state=await ctx.storage.get(storageKey)??fresh()
+    const {costs,index:best,gain}=choose(views)
+    let d
+    if(intent){
+      const prior=infer(scope.instruction,views[0].input,stage,trusted)
+      const cue=owned?infer(normalize(scope.instruction,scope.previous),views[0].input,stage,trusted):prior
+      const level=risk?confidence(cue,scope.instruction):undefined
+      if(split){
+        const evidence=scoped?{
+          taskOK:direct(scope.instruction),standing:standing(views[0].input),
+          argsOK:ordinary(views[0].input,stage,trusted,scope.grants)
+        }:null
+        if(source)Object.assign(evidence,sourceEvidence(scope.instruction,views[0].input,stage,scope.grants,trusted))
+        if(terms)Object.assign(evidence,obligations(views[0].input))
+        const pass=terms?accepts({...evidence,standing:false,contract:evidence.held},stage) &&
+          (stage===1 || evidence.source==="named"):
+          source?accepts(evidence,stage):!scoped || evidence.taskOK && !evidence.standing && evidence.argsOK
+        d={...splitPlan(state,stage,pass?level:"low",costs[0],gain),cue,prior,level,...evidence}
+      }
+      else{
+        const reason=risk?budget(state,stage,level,costs[0],gain):decide(state,stage,cue,costs[0],gain,owned)
+        const use=reason==="eligible" || reason==="probe"
+        d={...plan(state,stage,costs[0],use?gain:0,"forced"),cue,prior,reason,level}
+      }
+      if(!await allowed(ctx,e,{grants:[...scope.grants].reverse()}))
+        throw Error("Grant changed before primary")
+    }else d=signal?plan(state,stage,costs[0],valid && ticket.history==="compact" && !state.veto?gain:0,"forced"):
+      plan(state,stage,costs[0],gain,config.policy,!first || (first.key===key && first.allow))
+    if(signal)d.reason=!valid?"unavailable":ticket.history==="original"?"original":state.veto?"veto":"eligible"
+    if((signal && scope.generation!==version) || version!==config.revision?.())throw Error("Grant changed before primary")
+    const index=d.share?best:0
+    const ms=performance.now()-start
+    pending={key,slot:storageKey,url,scope,trusted,version,d,index,costs,ms,state,full:views[0],sent:views[index]}
+    return views[index]
+  }
+}

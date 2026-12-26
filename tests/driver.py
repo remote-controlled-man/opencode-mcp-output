@@ -1,6 +1,6 @@
 """Drive OpenCode via a scripted Responses endpoint. Adapted from MCP Output Probe v0.2.0."""
 
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import gzip
 import http.server
 import json
@@ -107,6 +107,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
     def reply(self, content_type, data):
         self.send_response(200)
+        if content_type == "text/event-stream" and getattr(self.server.follow, "restore", None):
+            self.send_header("X-Lab-Restore", self.server.follow.restore)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -120,7 +122,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             {"id": MODEL, "object": "model", "owned_by": "fixture"}]}).encode())
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] not in ("/v1/responses", "/responses"):
+        if self.path.split("?", 1)[0] not in ("/v1/responses", "/responses", "/local-choice"):
             self.send_error(404)
             return
         try:
@@ -138,6 +140,16 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.send_error(400)
             return
         server = self.server
+        if self.path.split("?", 1)[0] == "/local-choice":
+            try:
+                if getattr(server.follow, "host_only", False):
+                    raise AssertionError("Host exported candidate requests")
+                decision = server.follow.decide(body["views"])
+                self.reply("application/json", json.dumps(decision).encode())
+            except (AttributeError, AssertionError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+                server.failure = exc
+                self.send_error(400)
+            return
         server.requests += 1
         # Native trials never schedule a source here. The first external
         # request must already contain the plugin's call and its result.
@@ -181,16 +193,21 @@ class Provider(http.server.BaseHTTPRequestHandler):
             try:
                 args = server.follow(body)
                 usage = getattr(server.follow, 'usage', None)
-                if isinstance(args, str):
+                if getattr(server.follow, "defer_source", False):
+                    if not tool or call_id != server.source_id or items or not server.follow.restore:
+                        raise AssertionError("Unexpected source deferral")
+                    server.steps.insert(0, (tool, payload, call_id))
+                    tool, payload, call_id = None, None, None
+                elif isinstance(args, str):
                     if not items and server.source_id is not NO_SOURCE:
                         raise AssertionError("Missing source result")
                     payload = args
                 elif args is not None and not items and tool and call_id == server.source_id:
                     payload = server.extended = with_selection(tool, payload, args)
                 elif args is not None:
-                    if not items or not any(t.get("name") == "mcp_output_read" for t in body["tools"]):
+                    if not items or not any(t.get("name") == server.reader for t in body["tools"]):
                         raise AssertionError("Reader unavailable")
-                    tool, payload = "mcp_output_read", json.dumps(args, separators=(",", ":"))
+                    tool, payload = server.reader, json.dumps(args, separators=(",", ":"))
                     call_id = f"read_{server.requests}" + server.suffix
             except Exception as exc:
                 server.failure = exc
@@ -206,7 +223,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
         raise RuntimeError("Install @opencode/cli and put opencode on PATH")
     home, turn, snapshot = dialogue or (None, 0, False)
     workspace = nullcontext(home) if dialogue else tempfile.TemporaryDirectory()
-    with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, workspace as tmp:
+    with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server, workspace as tmp, ExitStack() as stack:
         server.skipped = snapshot
         server.suffix = "_" + str(turn) if dialogue else ""
         server.source_id = CALL_ID + (str(0 if snapshot else turn) if dialogue else "")
@@ -220,14 +237,25 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
                 spec["codemode"] = False
         permissions = [{"action": f"{s}_{t}", "resource": "*", "effect": "deny" if deny_source else "allow"}
                        for s, t, _ in calls + ([setup] if setup else [])]
+        server.reader = getattr(follow, "reader", "mcp_output_read")
         if follow:
-            permissions.append({"action": "mcp_output_read", "resource": "*", "effect": "allow"})
+            permissions.append({"action": server.reader, "resource": "*", "effect": "allow"})
         if program is None:
             permissions.append({"action": "execute", "resource": "*", "effect": "deny"})
-        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
+        port = server.server_port
+        owner = getattr(follow, "owner", None)
+        if owner is not None:
+            from tests.longtext.delivery import relay
+            port = stack.enter_context(relay(owner, port))
+        endpoint = f"http://127.0.0.1:{port}/v1"
         config = {"providers": {"openai": {"settings": {"baseURL": endpoint, "transport": "http",
                                                          "encoding": "none"}}},
                   "permissions": permissions, "mcp": {"servers": servers}}
+        if options and options.get("trial"):
+            config["compaction"] = {"keep":{"tokens":0},"background":False}
+        if getattr(follow, "cap", None):
+            config["agents"] = {"build": {"steps": follow.cap}}
+        permissions.extend(getattr(follow,"rules",()))
         if max_bytes is not None:
             config["tool_output"] = {"max_bytes": max_bytes}
         if options is not None:
@@ -239,7 +267,7 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
                     "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_CONFIG_CONTENT": json.dumps(config)})
         for kind in ("config", "data", "cache", "state"):
             env[f"XDG_{kind.upper()}_HOME"] = str(work / kind)
-        server.prompt, server.follow, server.failure = prompt, follow, None
+        server.prompt, server.follow, server.failure = json.dumps(prompt)[1:-1], follow, None
         server.requests, server.observed, server.steps = 0, None, []
         server.extended = None
         if setup:
