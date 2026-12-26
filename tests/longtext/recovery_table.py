@@ -53,13 +53,13 @@ def lag(rows, steps, period):
     return -1
 
 
-def validate(r, arm, t):
+def validate(r, arm, t, *, expected=task, arms=LONG):
     q = int(r["q"])
-    audit_row(r, arm, t, task)
+    audit_row(r, arm, t, expected)
     # State immediately before this request, independently of its demand label.
     rev = (
         sum(q > k for k in (4, 7, 10, release(t), 23, 25))
-        if arm in LONG and arm != "source_words"
+        if arm in arms and arm != "source_words"
         else 0
     )
     fields = ("", "site", "site,units", "units", "", "site", "")[rev]

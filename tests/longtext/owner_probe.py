@@ -122,7 +122,7 @@ def setup(folder, t, mode, count=0, partial=0, aux=None, aux_bytes=None):
     }
 
 
-def race(t, case):
+def race(t, case, *, packet=None, permission=None):
     target = []
 
     class Sink(http.server.BaseHTTPRequestHandler):
@@ -141,6 +141,9 @@ def race(t, case):
             self.end_headers()
 
     grant = [{"name": "read", "args": "{}"}]
+    if packet is not None:
+        require(case in ("clean", "silent", "detached") and permission is not None)
+        grant = [permission]
     issuer = Authority(grant)
     owner = Owner(issuer)
     body = {
@@ -154,6 +157,8 @@ def race(t, case):
             {"type": "function_call_output", "output": "sample", "call_id": "x"},
         ]
     }
+    if packet is not None:
+        body = packet
     raw = json.dumps(body).encode()
     entered = threading.Event()
     done = threading.Event()
@@ -221,6 +226,15 @@ def race(t, case):
                     if case == "silent":
                         withdraw(issuer)
                         require(not owner.revoked)
+                    if case == "detached" and packet is not None:
+                        # The external policy changes in a separate process, but
+                        # it does not share the sender's authority.
+                        external_owner = Owner(Authority(grant))
+                        require(external_owner.permits(external_owner.ticket, packet))
+                        withdraw(external_owner.authority)
+                        require(
+                            not external_owner.permits(external_owner.ticket, packet)
+                        )
                     if case == "coordinated":
                         owner.revoke()
 

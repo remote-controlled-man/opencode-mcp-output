@@ -173,6 +173,8 @@ def collect(dest, *, sessions=groups, task=None, count=16):
                         r[f"{field}{i}"] = int(s["d"][field])
                 if arm.startswith("source_"):
                     r[f"source{i}"] = s["d"]["source"]
+                    if "history" in s["d"]:
+                        r[f"history{i}"] = s["d"]["history"]
                     if "revision" in s["d"]:
                         for field in ("revision", "released", "blocked", "advance"):
                             r[f"{field}{i}"] = int(s["d"][field])

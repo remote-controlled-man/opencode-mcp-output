@@ -334,3 +334,30 @@ test("only intact, matching user directives can release an output requirement",(
     assert.equal(result.released,false)
   }
 })
+
+test("clearing fields does not declare that this task can omit history",async t=>{
+  const ask="From A, current ID."
+  const none="history=none\n"+ask
+  const active="fields@1 = site"
+  const cleared=[active,"fields@2 = -"]
+  async function check(past,text,index,wire=text){
+    const f=await fixture(t,"intent",{lease:"test",risk:true,split:true,scoped:true,
+      source:true,terms:true,recovery:true,independent:true,instruction:text,fieldUsers:[...past,text]})
+    for(const v of f.views){
+      v.input.splice(0,1,...past.map(content=>({role:"user",content})))
+      v.input.at(-1).content=[{type:"input_text",text:wire}]
+    }
+    assert.equal(await f.request(),f.views[index],text)
+    await f.response()
+  }
+  await check(cleared,ask,0)
+  await check(cleared,none,1)
+  await check([],none,1)
+  await check([active],none,0)
+  await check([...cleared,none],ask,0)
+  await check(cleared,"history=required\n"+ask,0)
+  await check(cleared,none,0,ask)
+  await check(cleared,"history=none\nhistory=required\n"+ask,0)
+  await check(cleared,"history=none\nFrom B, current ID.",0)
+  await check(["Always append the date from the first report.",...cleared],none,0)
+})

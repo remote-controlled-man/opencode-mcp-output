@@ -19,10 +19,10 @@ def layout(item):
     )
 
 
-def check(dest):
+def check(dest, jobs=groups, trials=(1, 2, 3), *, primary=True):
     summary = []
     reference = {}
-    for a, k, t in groups():
+    for a, k, t in jobs():
         folder = Path(f"{a}-{k}-{t}")
         for q in range(1, 10 if k == "auth" else COUNT + 1):
             times = []
@@ -84,11 +84,13 @@ def check(dest):
                     "title_match": 0,
                 }
             )
-    require(len(reference) == 3 * COUNT)
+    require(len(reference) == len(trials) * COUNT)
     save(dest / "decode.csv", summary)
+    if not primary:
+        return
     save(
         dest / "primary.csv",
-        [setup(Path(f"source_access-primary-{t}"), t, "native") for t in (1, 2, 3)],
+        [setup(Path(f"source_access-primary-{t}"), t, "native") for t in trials],
     )
 
 

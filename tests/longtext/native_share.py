@@ -25,7 +25,7 @@ from .large_run import length, tokens
 from .measure import check
 from .owner_cases import ARMS as OWNED
 from .owner_cases import task
-from .recovery_cases import LONG
+from .recovery_cases import INDEPENDENT, LONG, independent_task, thin_task
 from .recovery_cases import task as long_task
 from .scope_cases import ARMS as SCOPED
 from .scope_cases import detail
@@ -202,10 +202,19 @@ def run(dest, kind, trial, count, *, delta=False):
         "first": "first",
         "lock": "serial",
     }
-    recovery = scenario in LONG or os.getenv("LAB_RECOVERY") == "1"
+    independent = os.getenv("LAB_INDEPENDENT") == "1" and scenario in (
+        *INDEPENDENT,
+        "source_access",
+        PROOF,
+    )
+    recovery = independent or scenario in LONG or os.getenv("LAB_RECOVERY") == "1"
     terms = recovery or os.getenv("LAB_TERMS") == "1" or scenario in NEW
     adaptive = (
-        scenario in SOURCE or scenario == PROOF or scenario in NEW or scenario in LONG
+        independent
+        or scenario in SOURCE
+        or scenario == PROOF
+        or scenario in NEW
+        or scenario in LONG
     )
     switch = switch_at(scenario, trial)
     owned = adaptive or (
@@ -222,6 +231,8 @@ def run(dest, kind, trial, count, *, delta=False):
         if scenario in RISK
         else task
     )
+    if independent:
+        prompt_task = thin_task if os.getenv("LAB_THIN") == "1" else independent_task
     intent = owned or scenario in ARMS
     phased = (
         intent
@@ -495,6 +506,7 @@ def run(dest, kind, trial, count, *, delta=False):
                         native["host"]["source"] = True
                         native["host"]["terms"] = terms
                         native["host"]["recovery"] = recovery
+                        native["host"]["independent"] = independent
                     if adaptive or scenario in SCOPED:
                         native["host"]["scoped"] = True
                 follow.owner = Owner(authority)
@@ -757,6 +769,7 @@ if __name__ == "__main__":
         prefix not in SOURCE
         and prefix not in NEW
         and prefix not in LONG
+        and not (os.getenv("LAB_INDEPENDENT") == "1" and prefix in INDEPENDENT)
         and prefix not in SCOPED
         and prefix not in SPLIT
         and prefix not in RISK

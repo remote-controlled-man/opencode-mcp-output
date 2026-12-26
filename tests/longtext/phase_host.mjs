@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { choose,tokens } from "./meter.mjs"
 import { evidence as sourceEvidence,accepts } from "./source.mjs"
-import { fieldState } from "./fields.mjs"
+import { fieldState,currentTask } from "./fields.mjs"
 import { obligations } from "./terms.mjs"
 import { direct,standing,ordinary } from "./scope.mjs"
 import { splitPlan,splitSettle } from "./split.mjs"
@@ -58,6 +58,7 @@ export async function attachPhase(ctx,config){
   const source=scoped && config.source===true
   const terms=source && config.terms===true
   const recovery=terms && config.recovery===true
+  const independent=recovery && config.independent===true
   let pending,first
   await ctx.session.hook("http.response",async e=>{
     if(e.kind!=="primary" || !pending)return
@@ -112,23 +113,25 @@ export async function attachPhase(ctx,config){
     const signal=config.policy==="signal"
     const ticket=signal?config.signal?.():null
     const valid=matches(ticket,e,scope,stage,version) && ["compact","original"].includes(ticket.history)
-    const storageKey=recovery?"recovery:"+key:terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
+    const storageKey=independent?"independent:"+key:recovery?"recovery:"+key:terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
     const state=await ctx.storage.get(storageKey)??fresh()
     const {costs,index:best,gain}=choose(views)
     let d
     if(intent){
-      const prior=infer(scope.instruction,views[0].input,stage,trusted)
-      const cue=owned?infer(normalize(scope.instruction,scope.previous),views[0].input,stage,trusted):prior
-      const level=risk?confidence(cue,scope.instruction):undefined
+      const {task,history}=independent?currentTask(views[0].input,scope):{task:scope.instruction}
+      const prior=infer(task,views[0].input,stage,trusted)
+      const cue=owned?infer(normalize(task,scope.previous),views[0].input,stage,trusted):prior
+      const level=risk?confidence(cue,task):undefined
       if(split){
         const evidence=scoped?{
-          taskOK:direct(scope.instruction),standing:standing(views[0].input),
+          taskOK:direct(task),standing:standing(views[0].input),
           argsOK:ordinary(views[0].input,stage,trusted,scope.grants)
         }:null
-        if(source)Object.assign(evidence,sourceEvidence(scope.instruction,views[0].input,stage,scope.grants,trusted))
+        if(source)Object.assign(evidence,sourceEvidence(task,views[0].input,stage,scope.grants,trusted))
         if(terms)Object.assign(evidence,obligations(views[0].input))
         if(recovery)Object.assign(evidence,fieldState(views[0].input,scope))
-        const pass=terms?!evidence.blocked && accepts({...evidence,standing:false,contract:evidence.held},stage) &&
+        if(independent)evidence.history=history
+        const pass=terms?(!independent || history==="none") && !evidence.blocked && accepts({...evidence,standing:false,contract:evidence.held},stage) &&
           (stage===1 || evidence.source==="named"):
           source?accepts(evidence,stage):!scoped || evidence.taskOK && !evidence.standing && evidence.argsOK
         d={...splitPlan(state,stage,pass?level:"low",costs[0],gain,evidence?.released),cue,prior,level,...evidence}

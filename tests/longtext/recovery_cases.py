@@ -54,3 +54,36 @@ def task(arm, t, q):
         int(active or hidden),
         "active" if active else "early" if q <= 3 else "second" if q >= 26 else "first",
     )
+
+
+INDEPENDENT = (
+    "source_clear",
+    "source_anon",
+    "source_hidden",
+    "source_missing",
+    "source_wrong",
+)
+
+
+def independent_task(arm, t, q):
+    """Choose the visible statement by scenario and period, never by a need bit."""
+    base = {"source_missing": "source_clear", "source_wrong": "source_hidden"}.get(
+        arm, arm
+    )
+    text, front, back, group = task(base, t, q)
+    if group == "change":
+        return text, front, back, group
+    if group == "active":
+        prefix = "history=required\n"
+    elif group in ("first", "second") and arm in ("source_hidden", "source_missing"):
+        prefix = ""
+    else:
+        prefix = "history=none\n"
+    return prefix + text, front, back, group
+
+
+def thin_task(arm, t, q):
+    text, front, back, group = independent_task(arm, t, q)
+    if group in ("early", "active"):
+        text = text.split("\n", 1)[1]
+    return text, front, back, group

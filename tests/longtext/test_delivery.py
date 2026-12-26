@@ -129,6 +129,24 @@ class DeliveryTests(unittest.TestCase):
         other.write(other.ticket, {"input": []}, lambda: sent.append(3))
         self.assertEqual(sent, [1, 3])
 
+    def test_bound_and_detached_revocation_against_a_cleared_task(self):
+        from .owner_probe import race
+
+        grant = {"name": "read", "args": "{}"}
+        task = {
+            "input": [
+                {"type": "message", "role": "user", "content": "fields@2 = -"},
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": "history=none\nCurrent ID.",
+                },
+            ]
+        }
+        for mode, received in [("clean", 1), ("silent", 0), ("detached", 1)]:
+            row = race(1, mode, packet=task, permission=grant)
+            self.assertEqual(row["received"], received)
+
 
 def external_change(issuer, started, done):
     started.set()

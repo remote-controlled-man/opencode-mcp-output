@@ -13,6 +13,7 @@
 | Can a later question safely reuse data? | [Cache hits](stability.md) · [History](history.md) · [Versions](versions.md) · [Decisions](decisions.md) · [Hybrid](hybrid.md) |
 | Can the client enforce freshness or reduce request overhead? | [Refresh](native.md) · [Stable prefixes](prefix.md) · [Restricted catalogs](catalog.md) · [On-demand schemas](discovery.md) |
 | Can sharing resume when output fields are cleared? | [Revocable field lists and retry budgets · EN / 中文](recovery.md) |
+| Does clearing fields remove the need for old evidence? | [Task declarations and silent revocation · EN / 中文](independent.md) |
 
 Immediate tool text, estimated request length and billed model usage measure different things. Each study lists its controls, data and limitations. Both catalog studies run locally. Neither changes the installed plugin. [See the discovery data](discovery-tables.md) or [read the Chinese summary](discovery.zh-CN.md).
 
