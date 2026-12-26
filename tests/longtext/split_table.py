@@ -20,7 +20,7 @@ def groups():
     yield from sessions(ARMS)
 
 
-def simulate(rows, policy):
+def simulate(rows, policy, *, dynamic=False):
     require(policy in POLICIES)
     if policy not in RESERVES:
         return previous(rows, policy)
@@ -32,6 +32,15 @@ def simulate(rows, policy):
         for i in (1, 2):
             full, gain = int(r[f"f{i}"]), int(r[f"g{i}"])
             worst = full + 33 - gain
+            can_borrow = (
+                dynamic
+                and seed
+                and not misses
+                and int(r[f"released{i}"])
+                and gain * 8 >= full
+            )
+            cover = reserve if misses else (seed or full + 33) + credit
+            advance = min(2 * seed, max(0, worst - cover)) if can_borrow else 0
             if not gain:
                 reason = "plain"
             elif misses >= 3:
@@ -42,7 +51,7 @@ def simulate(rows, policy):
                 reason = "uncertain"
             elif resume and gain * 8 < full:
                 reason = "price"
-            elif worst > (reserve if misses else (seed or full + 33) + credit):
+            elif worst > cover + advance:
                 reason = "cover"
             else:
                 reason = "probe" if resume else "eligible"
@@ -59,6 +68,8 @@ def simulate(rows, policy):
                 reserve += delta
             elif fee:
                 reserve = seed * RESERVES[policy] // 2 + max(0, credit)
+                if dynamic:
+                    reserve = min(reserve, 3 * seed + credit)
             require(credit >= -seed - seed * RESERVES[policy] // 2 and reserve >= 0)
             if fee:
                 misses += 1
@@ -74,6 +85,8 @@ def simulate(rows, policy):
             step[f"credit{i}"] = credit
             step[f"seed{i}"] = seed
             step[f"reserve{i}"] = reserve
+            if dynamic:
+                step[f"advance{i}"] = advance if shared else 0
         trace.append(step)
     return trace
 

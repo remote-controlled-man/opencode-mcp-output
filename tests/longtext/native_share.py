@@ -25,6 +25,8 @@ from .large_run import length, tokens
 from .measure import check
 from .owner_cases import ARMS as OWNED
 from .owner_cases import task
+from .recovery_cases import LONG
+from .recovery_cases import task as long_task
 from .scope_cases import ARMS as SCOPED
 from .scope_cases import detail
 from .scope_cases import task as scoped_task
@@ -200,14 +202,17 @@ def run(dest, kind, trial, count, *, delta=False):
         "first": "first",
         "lock": "serial",
     }
-    terms = os.getenv("LAB_TERMS") == "1" or scenario in NEW
-    adaptive = scenario in SOURCE or scenario == PROOF or scenario in NEW
+    recovery = scenario in LONG or os.getenv("LAB_RECOVERY") == "1"
+    terms = recovery or os.getenv("LAB_TERMS") == "1" or scenario in NEW
+    adaptive = (
+        scenario in SOURCE or scenario == PROOF or scenario in NEW or scenario in LONG
+    )
     switch = switch_at(scenario, trial)
     owned = adaptive or (
         scenario in SCOPED or scenario in OWNED or scenario in RISK or scenario in SPLIT
     )
     prompt_task = (
-        (terms_task if terms else source_task)
+        (long_task if recovery else terms_task if terms else source_task)
         if adaptive
         else scoped_task
         if scenario in SCOPED
@@ -489,6 +494,7 @@ def run(dest, kind, trial, count, *, delta=False):
                     if adaptive:
                         native["host"]["source"] = True
                         native["host"]["terms"] = terms
+                        native["host"]["recovery"] = recovery
                     if adaptive or scenario in SCOPED:
                         native["host"]["scoped"] = True
                 follow.owner = Owner(authority)
@@ -750,6 +756,7 @@ if __name__ == "__main__":
     if (
         prefix not in SOURCE
         and prefix not in NEW
+        and prefix not in LONG
         and prefix not in SCOPED
         and prefix not in SPLIT
         and prefix not in RISK

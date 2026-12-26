@@ -3,6 +3,7 @@ import { appendFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { choose,tokens } from "./meter.mjs"
 import { evidence as sourceEvidence,accepts } from "./source.mjs"
+import { fieldState } from "./fields.mjs"
 import { obligations } from "./terms.mjs"
 import { direct,standing,ordinary } from "./scope.mjs"
 import { splitPlan,splitSettle } from "./split.mjs"
@@ -56,6 +57,7 @@ export async function attachPhase(ctx,config){
   const scoped=split && config.scoped===true
   const source=scoped && config.source===true
   const terms=source && config.terms===true
+  const recovery=terms && config.recovery===true
   let pending,first
   await ctx.session.hook("http.response",async e=>{
     if(e.kind!=="primary" || !pending)return
@@ -110,7 +112,7 @@ export async function attachPhase(ctx,config){
     const signal=config.policy==="signal"
     const ticket=signal?config.signal?.():null
     const valid=matches(ticket,e,scope,stage,version) && ["compact","original"].includes(ticket.history)
-    const storageKey=terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
+    const storageKey=recovery?"recovery:"+key:terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
     const state=await ctx.storage.get(storageKey)??fresh()
     const {costs,index:best,gain}=choose(views)
     let d
@@ -125,10 +127,11 @@ export async function attachPhase(ctx,config){
         }:null
         if(source)Object.assign(evidence,sourceEvidence(scope.instruction,views[0].input,stage,scope.grants,trusted))
         if(terms)Object.assign(evidence,obligations(views[0].input))
-        const pass=terms?accepts({...evidence,standing:false,contract:evidence.held},stage) &&
+        if(recovery)Object.assign(evidence,fieldState(views[0].input,scope))
+        const pass=terms?!evidence.blocked && accepts({...evidence,standing:false,contract:evidence.held},stage) &&
           (stage===1 || evidence.source==="named"):
           source?accepts(evidence,stage):!scoped || evidence.taskOK && !evidence.standing && evidence.argsOK
-        d={...splitPlan(state,stage,pass?level:"low",costs[0],gain),cue,prior,level,...evidence}
+        d={...splitPlan(state,stage,pass?level:"low",costs[0],gain,evidence?.released),cue,prior,level,...evidence}
       }
       else{
         const reason=risk?budget(state,stage,level,costs[0],gain):decide(state,stage,cue,costs[0],gain,owned)

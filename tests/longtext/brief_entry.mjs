@@ -158,6 +158,10 @@ export default Plugin.define({id:"opencode-mcp-output",async setup(ctx){
       const users=context.filter(m=>m.type==="user")
       scope.instruction=users.at(-1)?.text
       scope.previous=users.at(-2)?.text
+      if(native?.host?.recovery){
+        scope.fieldUsers=users.map(u=>u.text)
+        scope.compacted=!!checkpoint
+      }
     }
     if(signal){
       const user=context.findLast(m=>m.type==="user")

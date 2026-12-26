@@ -34,3 +34,42 @@ test("retry waits for break-even, reserves a worst-case replay and never resets 
   assert.equal(s.credit,-2756)
   for(let j=0;j<12;j++)assert.ok(["pause","cover"].includes(execute(0,967,200)))
 })
+
+test("a growing history can borrow retry cover after release, without increasing total exposure",()=>{
+  const s=fresh()
+  const first=splitPlan(s,0,"high",967,100)
+  settle(s,first,0)
+  splitSettle(s,first,0)
+  assert.equal(splitPlan(s,0,"high",2467,500).reason,"cover")
+  const d=splitPlan(s,0,"high",2467,500,true)
+  assert.equal(d.share,true)
+  assert.equal(d.advance,900)
+  settle(s,d,2500)
+  splitSettle(s,d,2500)
+  assert.equal(s.credit,-1900)
+  assert.equal(s.reserve,1100)
+  s.cool=0
+  assert.equal(splitPlan(s,0,"high",1967,500,true).reason,"cover")
+})
+
+test("release cannot reset a spent seed, exceed the combined cap or rescue a tiny benefit",()=>{
+  const s=fresh()
+  const d=splitPlan(s,0,"high",967,100)
+  settle(s,d,0)
+  splitSettle(s,d,0)
+  for(const [cost,gain] of [[1967,200],[3967,899]]){
+    assert.equal(splitPlan(s,1,"high",cost,gain,true).reason,"cover")
+  }
+  assert.equal(splitPlan(s,0,"low",2467,500,true).share,false)
+  const boundary=splitPlan(s,1,"high",3967,900,true)
+  assert.equal(boundary.advance,2000)
+  settle(s,boundary,4000)
+  splitSettle(s,boundary,4000)
+  assert.deepEqual([s.seed,s.credit,s.reserve],[1000,-3000,0])
+  for(let q=0;q<12;q++)for(const i of [0,1]){
+    const attempt=splitPlan(s,i,"high",967,300,true)
+    assert.equal(attempt.share,false)
+    settle(s,attempt,0)
+    splitSettle(s,attempt,0)
+  }
+})

@@ -1,28 +1,31 @@
 // Research-only policy. Counters are local to one authorized history.
 import { plan } from "./phase.mjs"
 
-export function splitPlan(s,i,level,full,gain){
+export function splitPlan(s,i,level,full,gain,released=false){
   const risk=full+33-gain
   const available=s.misses?s.reserve:(s.seed??(full+33))+s.credit
+  // A release can move existing retry cover forward, never mint a new seed.
+  const advance=released && s.seed && !s.misses && gain*8>=full ?
+    Math.min(2*s.seed,Math.max(0,risk-available)):0
   let reason
   if(!gain)reason="plain"
   else if(s.misses>=3)reason="stop"
   else if(s.retry && (i || s.cool>0))reason="pause"
   else if(level!=="high")reason="uncertain"
   else if(s.retry && 8*gain<full)reason="price"
-  else if(risk>available)reason="cover"
+  else if(risk>available+advance)reason="cover"
   else reason=s.retry?"probe":"eligible"
   const use=reason==="probe" || reason==="eligible"
-  return {...plan(s,i,full,use?gain:0,"forced"),reason}
+  return {...plan(s,i,full,use?gain:0,"forced"),reason,advance:use?advance:0}
 }
 
 // settle() has already booked gain minus fee in the actual net balance.
-// A negative first outcome is never erased or subtracted from the retry pool.
+// Only the loss beyond the initial allowance reduces retry capacity.
 export function splitSettle(s,d,fee){
   if(d.share){
     s.seed??=d.bound
     if(s.misses)s.reserve+=d.gain-fee
-    else if(fee)s.reserve=2*s.seed+Math.max(0,s.credit)
+    else if(fee)s.reserve=2*s.seed+Math.max(0,s.credit)-Math.max(0,-s.credit-s.seed)
     if(s.reserve<0 || s.credit< -3*s.seed)throw Error("Split budget exceeded")
   }
   if(fee){

@@ -99,7 +99,7 @@ def groups():
                 yield a, k, t
 
 
-def collect(dest, *, sessions=groups, task=None):
+def collect(dest, *, sessions=groups, task=None, count=16):
     data, times = [], []
     for arm, case, t in sessions():
         root = Path(f"{arm}-{case}-{t}")
@@ -109,7 +109,7 @@ def collect(dest, *, sessions=groups, task=None):
         def needs(a, q, trial=t):
             return task(a, trial, q)[1:3] if task else demand(a, q)
 
-        rows = audit(arm, case, t, timing, needs=needs)
+        rows = audit(arm, case, t, timing, needs=needs, count=count)
         for r in rows:
             q = r["q"]
             raw = frames(root, "trace", q)
@@ -173,6 +173,10 @@ def collect(dest, *, sessions=groups, task=None):
                         r[f"{field}{i}"] = int(s["d"][field])
                 if arm.startswith("source_"):
                     r[f"source{i}"] = s["d"]["source"]
+                    if "revision" in s["d"]:
+                        for field in ("revision", "released", "blocked", "advance"):
+                            r[f"{field}{i}"] = int(s["d"][field])
+                        r[f"fields{i}"] = ",".join(s["d"]["fields"])
                     if "held" in s["d"]:
                         for field in ("held", "ever"):
                             require(type(s["d"][field]) is bool)

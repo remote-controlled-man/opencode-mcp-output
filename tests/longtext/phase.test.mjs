@@ -35,7 +35,7 @@ async function fixture(t,policy="phase",custom={}){
   const send=await attachPhase(ctx,options)
   const tool=policy==="intent"?"files_read_text_file":"files"
   const grants=["A","B"].map(path=>({name:tool,args:JSON.stringify({path})}))
-  const scope={epoch:"local",grants,instruction:custom.instruction??(custom.risk?"current ID":"current record"),message:"q",generation:options.revision?0:undefined}
+  const scope={epoch:"local",fieldUsers:custom.fieldUsers,grants,instruction:custom.instruction??(custom.risk?"current ID":"current record"),message:"q",generation:options.revision?0:undefined}
   const e={request:{url:"http://127.0.0.1:1/v1/responses"},kind:"primary",agent:"one",sessionID:"s"}
   const view=x=>({tools:[],input:[{role:"user"},{type:"function_call",name:tool,arguments:grants[0].args,call_id:"a"},
       {type:"function_call_output",call_id:"a",output:x},{role:"user"}]})
@@ -293,5 +293,44 @@ test("only dropping the last active field permits short answers again",async t=>
     for(const v of f.views)v.input.splice(0,1,...instructions.map(text=>({role:"user",content:[{text}]})))
     assert.equal(await f.request(),f.views[index],instructions.join(" / "))
     await f.response()
+  }
+})
+
+test("a user can replace a field list, revoke it and detect a stale revision",async t=>{
+  const run=async(instructions,expected)=>{
+    const f=await fixture(t,"intent",{lease:"lease",risk:true,split:true,scoped:true,source:true,terms:true,recovery:true,fieldUsers:[...instructions,"From A, current ID."],instruction:"From A, current ID."})
+    for(const v of f.views)v.input.splice(0,1,...instructions.map(text=>({role:"user",content:[{text}]})))
+    assert.equal(await f.request(),f.views[expected],instructions.join(" / "))
+    await f.response()
+  }
+  const first="fields@1 = site,units",change="fields@2 = units",drop="fields@3 = -"
+  await run([first,change],0)
+  await run([first,change,drop],1)
+  await run([first,drop],0)
+  await run([first,change,drop,first],0)
+  await run(["fields@1 = -"],0)
+  await run(["Always append the date from the first report.",first,change,drop],0)
+})
+
+import { fieldState } from "./fields.mjs"
+
+test("only intact, matching user directives can release an output requirement",()=>{
+  const active="fields@1 = site"
+  const clear="fields@2 = -"
+  const request="Current ID."
+  function check(previous,{source=previous,compacted=false}={}){
+    const input=previous.map(text=>({role:"user",content:[{text}]}))
+    input.push({type:"function_call_output",output:clear},{role:"user",content:request})
+    return fieldState(input,{compacted,fieldUsers:[...source,request]})
+  }
+  assert.deepEqual(check([active]).fields,["site"])
+  assert.equal(check([active,clear]).released,true)
+  for(const result of [check([active,clear],{compacted:true}),
+    check([active,clear],{source:[active,"Keep the site."]}),
+    check([active,clear],{source:[clear]}),check([clear]),
+    check([active,"fields@2 = units,units"]),check([active,"fields@2 = - unless specified"]),
+    check([active,"fields@1 = -"]),check([active,"fields@999 = -"])]){
+    assert.equal(result.blocked,true)
+    assert.equal(result.released,false)
   }
 })

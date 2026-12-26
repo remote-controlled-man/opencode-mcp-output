@@ -101,7 +101,7 @@ def demands(arm, q):
     ), int(arm in ("back", "double", "stress") or arm == "shift" and 6 <= q <= 10)
 
 
-def audit(arm, case, t, times, *, needs=demands):
+def audit(arm, case, t, times, *, needs=demands, count=16):
     import json
 
     from .brief_meter import ENCODERS, charge, length, output, tokens
@@ -123,7 +123,7 @@ def audit(arm, case, t, times, *, needs=demands):
     label = "o200k_base"
     rows = []
     last = None
-    for q in range(1, 10 if auth else 17):
+    for q in range(1, 10 if auth else count + 1):
         raw, pairs, sent, events, stats = [
             frames(root, x, q) for x in ("trace", "pairs", "sent", "events", "stats")
         ]

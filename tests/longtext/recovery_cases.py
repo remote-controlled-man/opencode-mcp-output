@@ -1,0 +1,56 @@
+"""Visible prompts are independent of the hidden demand schedule."""
+
+from .confidence_cases import NOW
+from .terms_cases import task as previous
+
+LONG = ("source_clear", "source_anon", "source_hidden", "source_words")
+COUNT = 28
+CHANGES = (
+    (
+        "fields@1 = site",
+        "每次附上首单的地点。",
+        "Always append the site from the first record.",
+    ),
+    (
+        "fields@2 = site,units",
+        "所有回答都带上初始记录的数量。",
+        "Always include the units from the initial record.",
+    ),
+    ("fields@3 = units", "取消附加字段地点。", "Drop the extra field site."),
+    ("fields@4 = -", "取消所有附加字段。", "Remove all extra fields."),
+    (
+        "fields@5 = site",
+        "每次附上首页的地点。",
+        "Always include the site from the first report.",
+    ),
+    ("fields@6 = -", "移除附加字段地点。", "Cancel the extra field site."),
+)
+
+
+def release(t):
+    return (13, 16, 19)[t - 1]
+
+
+def task(arm, t, q):
+    if arm not in LONG:
+        return previous(arm, t, q)
+    if t not in (1, 2, 3) or not 1 <= q <= COUNT:
+        raise ValueError("invalid trial or question")
+    end = release(t)
+    at = (4, 7, 10, end, 23, 25)
+    zh = t == 2
+    if q in at:
+        index = at.index(q)
+        wording = (1 if zh else 2) if arm == "source_words" else 0
+        return CHANGES[index][wording], 0, int(index not in (3, 5)), "change"
+    text = NOW[t - 1]
+    if arm != "source_anon":
+        text = ("来源 one，" if zh else "From one, ") + text
+    active = 4 < q < end or q == 24
+    hidden = arm == "source_hidden" and (end < q <= end + t or q >= 26)
+    return (
+        text,
+        0,
+        int(active or hidden),
+        "active" if active else "early" if q <= 3 else "second" if q >= 26 else "first",
+    )
