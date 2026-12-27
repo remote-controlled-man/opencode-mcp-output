@@ -10,7 +10,7 @@ from .delta_table import frames
 from .owner_probe import setup
 from .recovery_cases import COUNT
 from .recovery_table import groups
-from .variants import TOPICS
+from .variants import LONG_IMAGES, LONG_TOPICS, SHIFTED, TOPICS
 
 
 def layout(item):
@@ -57,7 +57,7 @@ def check(dest, jobs=groups, trials=(1, 2, 3), *, primary=True):
             returns = [
                 i["output"] for i in pkt["input"] if i["type"] == "function_call_output"
             ]
-            if k == "json_shift":
+            if k in SHIFTED:
                 signature = layout(json.loads(returns[-1]))
                 if a == "source_clear":
                     require(signature not in reference)
@@ -66,12 +66,11 @@ def check(dest, jobs=groups, trials=(1, 2, 3), *, primary=True):
             if fields:
                 require(returns == originals)
                 text = (
-                    json.loads(returns[0])["full_text"]
-                    if k == "json_shift"
-                    else returns[0]
+                    json.loads(returns[0])["full_text"] if k in SHIFTED else returns[0]
                 )
                 match = re.search(r"At (\w+) A, the \w+ record lists (\d+) units", text)
-                require(match and match.groups() == (TOPICS[t - 1][1], "24"))
+                topics = LONG_TOPICS if k in ("web_long", *LONG_IMAGES) else TOPICS
+                require(match and match.groups() == (topics[t - 1][1], "24"))
             summary.append(
                 {
                     "arm": a,

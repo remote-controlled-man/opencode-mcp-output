@@ -29,7 +29,8 @@ async function fixture(t,policy="phase",custom={}){
   let done,state,revision=0
   let headers
   const sent=[],states=new Map()
-  const ctx={session:{hook:async(_,f)=>{done=f}},storage:{get:async k=>states.get(k),set:async(k,s)=>{state=s;states.set(k,s)}},
+  let bind
+  const ctx={session:{hook:async(name,f)=>{if(name==="prompt")bind=f;else done=f}},storage:{get:async k=>states.get(k),set:async(k,s)=>{state=s;states.set(k,s)}},
     permission:{assert:async()=>{}}}
   const options={policy,report:dir+"/log",revision:()=>revision,...custom}
   const send=await attachPhase(ctx,options)
@@ -50,7 +51,7 @@ async function fixture(t,policy="phase",custom={}){
     e.response=new Response("OK",{headers:target?{"x-lab-restore":target}:{}})
     await done(e)
   }
-  return {request,response,views,sent,ctx,headers:()=>headers,state:()=>state,revoke:()=>{revision++}}
+  return {request,response,views,sent,ctx,bind,headers:()=>headers,state:()=>state,revoke:()=>{revision++}}
 }
 
 test("early retry completes before tool selection, a second phase must stay full after it",async t=>{
@@ -401,4 +402,36 @@ test("denying an invalid restore keeps the capped anchor and charges the control
   for(const v of f.views)v.input.push(
     {...v.input[1],call_id:"b"},{type:"function_call_output",call_id:"b",output:"current"})
   assert.equal(await f.request(),f.views[0])
+})
+
+test("a host-only declaration applies to one matching prompt and never edits user text",async t=>{
+  const instruction="From A, current ID."
+  const options={lease:"local",risk:true,split:true,scoped:true,source:true,terms:true,
+    recovery:true,independent:true,capped:true}
+  async function check(order,share,{text=instruction,sessionID="s",messageID="q",repeat=false}={}){
+    const f=await fixture(t,"intent",{...options,localTask:order,instruction:text,fieldUsers:["Start",text]})
+    for(const v of f.views){
+      v.input[0].content="Start"
+      v.input.at(-1).content=[{type:"input_text",text}]
+    }
+    await f.bind({sessionID,messageID})
+    if(repeat)await f.bind({sessionID,messageID})
+    const packet=await f.request()
+    assert.equal(packet,f.views[Number(share)])
+    assert.equal(packet.input.at(-1).content[0].text,text)
+    await f.response()
+    if(share){
+      const {measure}=await import("./meter.mjs")
+      assert.equal(f.state().credit,measure(f.views[0])-measure(packet))
+    }
+  }
+  const order={turn:2,task:instruction,history:"none"}
+  await check(order,true)
+  await check({...order,turn:1},false)
+  await check({...order,task:"From B, current ID."},false)
+  await check({...order,history:"required"},false)
+  await check(null,false,{text:"history=none\n"+instruction})
+  await check(order,false,{messageID:"other"})
+  await check(order,false,{sessionID:"other"})
+  await check(order,false,{repeat:true})
 })

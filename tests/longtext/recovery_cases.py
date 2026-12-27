@@ -97,3 +97,16 @@ def capped_task(arm, t, q):
         return thin_task(arm, t, q)
     text, _, back, group = thin_task("source_clear", t, q)
     return text, int(release(t) < q <= 20 or q >= 26), back, group
+
+
+def host_order(arm, t, q):
+    """Split only our own generated fixture instruction, before starting the CLI."""
+    text = capped_task(arm, t, q)[0]
+    line, sep, task = text.partition("\n")
+    if sep and line in ("history=none", "history=required"):
+        return {"turn": q, "task": task, "history": line.split("=")[1]}
+    return {"turn": q, "task": text, "history": "unknown"}
+
+
+def host_task(arm, t, q):
+    return (host_order(arm, t, q)["task"], *capped_task(arm, t, q)[1:])

@@ -25,7 +25,15 @@ from .large_run import length, tokens
 from .measure import check
 from .owner_cases import ARMS as OWNED
 from .owner_cases import task
-from .recovery_cases import CAPPED, LONG, capped_task, independent_task, thin_task
+from .recovery_cases import (
+    CAPPED,
+    LONG,
+    capped_task,
+    host_order,
+    host_task,
+    independent_task,
+    thin_task,
+)
 from .recovery_cases import task as long_task
 from .scope_cases import ARMS as SCOPED
 from .scope_cases import detail
@@ -216,6 +224,7 @@ def run(dest, kind, trial, count, *, delta=False):
         PROOF,
     )
     capped = bounded(independent, os.getenv("LAB_CAPPED"))
+    local = bounded(capped, os.getenv("LAB_LOCAL_HISTORY"))
     recovery = independent or scenario in LONG or os.getenv("LAB_RECOVERY") == "1"
     terms = recovery or os.getenv("LAB_TERMS") == "1" or scenario in NEW
     adaptive = (
@@ -241,7 +250,7 @@ def run(dest, kind, trial, count, *, delta=False):
         else task
     )
     if capped:
-        prompt_task = capped_task
+        prompt_task = host_task if local else capped_task
     elif independent:
         prompt_task = thin_task if os.getenv("LAB_THIN") == "1" else independent_task
     intent = owned or scenario in ARMS
@@ -273,7 +282,7 @@ def run(dest, kind, trial, count, *, delta=False):
     )
     if hosted:
         shutil.copyfile("local.mjs", plugin / "local.mjs")
-    from .variants import CASES, DELTA_CASES, make, verify, version
+    from .variants import CASES, DELTA_CASES, SHIFTED, make, verify, version
 
     point = dest.name.startswith(("point-", "gate-"))
     repair = dest.name.startswith("point-") and kind != "auth"
@@ -308,7 +317,7 @@ def run(dest, kind, trial, count, *, delta=False):
         for q in range(1, count + 1):
             code = 713 if q < 7 or q >= 11 else 835
             if variant:
-                code = 713 if case == "json_shift" else version(q)
+                code = 713 if case in SHIFTED else version(q)
                 if q > 1:
                     make(root, case, trial, q)
             elif q in (1, 7, 11):
@@ -524,6 +533,8 @@ def run(dest, kind, trial, count, *, delta=False):
                 if capped:
                     follow.owner = BoundOwner(authority, binding)
                     native["host"]["capped"] = True
+                    if local:
+                        native["host"]["localTask"] = host_order(scenario, trial, q)
                     native["host"]["lease"] = follow.owner.lease()
                 else:
                     follow.owner = Owner(authority)

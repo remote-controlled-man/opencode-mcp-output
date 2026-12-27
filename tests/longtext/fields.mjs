@@ -27,11 +27,17 @@ export function fieldState(input,scope){
 
 // A one-question statement is never inherited from a prior answer or tool.
 // Both copies must contain the same standalone prefix and one task line.
-export function currentTask(input,scope){
+export function currentTask(input,scope,local){
   const part=input.findLast(p=>p.role==="user")?.content
   const value=Array.isArray(part)?part.length===1 && part[0]:part
   const text=typeof value==="string"?value:value?.type==="input_text" && value.text
   if(typeof text==="string" && text===scope.instruction && text===scope.fieldUsers?.at(-1)){
+    if(local!==undefined){
+      if(local?.turn===scope.fieldUsers.length && local.task===text &&
+         !scope.compacted && !/[\r\n]/u.test(text) && ["none","required"].includes(local.history))
+        return {history:local.history,task:text}
+      return {history:"unknown",task:text}
+    }
     const m=/^history=(none|required)\n([^\r\n]+)$/u.exec(text)
     if(m)return {history:m[1],task:m[2]}
   }

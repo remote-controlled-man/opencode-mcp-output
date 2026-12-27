@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .adaptive_table import read, require, save
 from .delta_table import frames, total
-from .variants import verify
+from .variants import SHIFTED, verify
 
 POLICIES = ("phase", "strict", "first", "forced", "history", "plus1", "plus3", "second")
 ARMS = ("calm", "front", "back", "double", "shift", "stress", "race")
@@ -276,9 +276,9 @@ def audit(arm, case, t, times, *, needs=demands, count=16):
         moved = changed = 0
         if not auth:
             require(row["full"] == int(record["full"]))
-            item = json.loads(value) if case == "json_shift" else value
+            item = json.loads(value) if case in SHIFTED else value
             verify(case, q, item)
-            if case == "json_shift" and last is not None:
+            if case in SHIFTED and last is not None:
                 moved = int(
                     [x["bbox"] for x in item["lines"]]
                     != [x["bbox"] for x in last["lines"]]

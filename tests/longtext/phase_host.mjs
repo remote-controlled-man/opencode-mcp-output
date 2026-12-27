@@ -76,6 +76,13 @@ export async function attachPhase(ctx,config){
   const independent=recovery && config.independent===true
   const capped=config.capped===true
   if(capped && !independent)throw Error("A bound sender is required")
+  const local=Object.hasOwn(config,"localTask")
+  if(local && !capped)throw Error("Local declarations require a capped sender")
+  // Each standalone CLI invocation owns exactly one prompt and both stages.
+  let prompt
+  if(local)await ctx.session.hook("prompt",async e=>{
+    prompt=prompt===undefined?{session:e.sessionID,id:e.messageID}:null
+  })
   let pending,first
   await ctx.session.hook("http.response",async e=>{
     if(e.kind!=="primary" || !pending)return
@@ -141,7 +148,9 @@ export async function attachPhase(ctx,config){
     const {costs,index:best,gain}=choose(views)
     let d
     if(intent){
-      const {task,history}=independent?currentTask(views[0].input,scope):{task:scope.instruction}
+      const bound=prompt?.session===e.sessionID && prompt?.id && prompt.id===scope.message
+      const order=local && (!bound || !config.localTask)?null:config.localTask
+      const {task,history}=independent?currentTask(views[0].input,scope,order):{task:scope.instruction}
       const prior=infer(task,views[0].input,stage,trusted)
       const cue=owned?infer(normalize(task,scope.previous),views[0].input,stage,trusted):prior
       const level=risk?confidence(cue,task):undefined
@@ -159,7 +168,7 @@ export async function attachPhase(ctx,config){
           source?accepts(evidence,stage):!scoped || evidence.taskOK && !evidence.standing && evidence.argsOK
         const approved=pass?level:"low"
         const decision=capped?
-          cappedPlan(state,stage,approved,costs[0],gain,declarationCost(views[0],costs[0])):
+          cappedPlan(state,stage,approved,costs[0],gain,local?0:declarationCost(views[0],costs[0]),local?5:3):
           splitPlan(state,stage,approved,costs[0],gain,evidence?.released)
         d={...decision,cue,prior,level,...evidence}
       }

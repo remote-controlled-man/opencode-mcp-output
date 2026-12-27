@@ -156,6 +156,7 @@ export default Plugin.define({id:"opencode-mcp-output",async setup(ctx){
     const scope=scopeOf(e)
     if(intent){
       const users=context.filter(m=>m.type==="user")
+      scope.message=users.at(-1)?.id
       scope.instruction=users.at(-1)?.text
       scope.previous=users.at(-2)?.text
       if(native?.host?.recovery){

@@ -38,10 +38,11 @@ export function splitSettle(s,d,fee){
 
 // The initial request fixes one risk allowance per authorized history.
 // Once a restore is paid, only actual savings may cover another one.
-export function cappedPlan(s,i,level,full,gain,toll=0){
+export function cappedPlan(s,i,level,full,gain,toll=0,multiple=3){
+  if(![3,5].includes(multiple))throw Error("Invalid first allowance")
   if(!Number.isSafeInteger(toll) || toll<0 || toll>full)throw Error("Invalid declaration cost")
   const seed=s.seed??(full-toll+33)
-  const cap=Math.min(32768,3*seed)
+  const cap=Math.min(Math.floor(32768*multiple/3),multiple*seed)
   const risk=full+33-gain+toll
   const funded=s.credit>=risk
   let reason="eligible"

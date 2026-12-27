@@ -5,12 +5,35 @@ from pathlib import Path
 from .adaptive_table import read, require, save
 from .confidence_table import groups as sessions
 from .independent_table import capture, evaluate, totals
-from .recovery_cases import CAPPED, COUNT, capped_task, release
+from .recovery_cases import CAPPED, COUNT, capped_task, host_order, host_task, release
 from .recovery_table import lag, validate
 
 
-def groups():
-    return sessions((*CAPPED, "source_access"))
+def groups(study="ceiling"):
+    require(study in ("ceiling", "local", "wide"))
+    for arm, case, trial in sessions((*CAPPED, "source_access")):
+        if study == "wide":
+            if arm in ("source_clear", "source_front") and case == "json_shift":
+                yield arm, "json_spaced", trial
+            continue
+        if study == "local" and case != "auth":
+            case = "json_long" if case == "json_shift" else "web_long"
+        yield arm, case, trial
+
+
+def validate_local(row):
+    arm, t, q = row["arm"], int(row["trial"]), int(row["q"])
+    order = host_order(arm, t, q)
+    require(row["prompt"] == order["task"])
+    count = sum(
+        host_order(arm, t, turn)["history"] != "unknown" for turn in range(1, q + 1)
+    )
+    for i in "12":
+        require(
+            row["history" + i] == order["history"]
+            and int(row["bare" + i]) == int(row["toll" + i]) == 0
+            and int(row["marker" + i]) == 4 * count
+        )
 
 
 def replay(rows, multiple=3, *, limit=32768, single=True):
@@ -85,6 +108,23 @@ def replay(rows, multiple=3, *, limit=32768, single=True):
 POLICIES = ("previous", "zero", "cap1", "cap2", "cap3", "cap4", "cap5", "both")
 
 
+def with_markers(rows):
+    """Add measured marker costs to both primaries and any candidate retry."""
+    marked = []
+    for r in rows:
+        row = dict(r, full=int(r["full"]))
+        for i in "12":
+            delta = int(r["marker" + i])
+            require(delta >= 0 and not int(r["bare" + i]))
+            row["full"] += delta
+            row["bare" + i] = delta
+            row["f" + i] = int(r["f" + i]) + delta
+            if int(r["r" + i]):
+                row["r" + i] = int(r["r" + i]) + delta
+        marked.append(row)
+    return marked
+
+
 def cost(rows, policy):
     require(policy in POLICIES)
     if policy == "previous":
@@ -105,20 +145,31 @@ def loss_on_restore(rows, trace):
     ]
 
 
-def export(dest):
+def export(dest, study="ceiling"):
     from .independent_table import summarize
 
     data = read(dest / "ledger.csv")
-    require(len(data) == len(CAPPED) * 6 * COUNT + 27)
+    local = study != "ceiling"
+    jobs = list(groups(study))
+    require(len(data) == sum(9 if k == "auth" else COUNT for _, k, _ in jobs))
+    policies = (
+        ("previous", "zero", "wire3", "cap3", "wire5", "cap5") if local else POLICIES
+    )
+    measured = "cap5" if local else "cap3"
     trials, windows, periods, access = [], [], [], []
-    for a, k, t in groups():
-        rows = [x for x in data if (x["arm"], x["case"], int(x["trial"])) == (a, k, t)]
+    for a, k, t in jobs:
+        sample_rows = [
+            x for x in data if (x["arm"], x["case"], int(x["trial"])) == (a, k, t)
+        ]
         require(
-            [int(x["q"]) for x in rows]
+            [int(x["q"]) for x in sample_rows]
             == list(range(1, 10 if k == "auth" else COUNT + 1))
         )
-        for x in rows:
-            validate(x, a, t, expected=capped_task, arms=CAPPED)
+        for x in sample_rows:
+            validate(x, a, t, expected=host_task if local else capped_task, arms=CAPPED)
+            if local:
+                validate_local(x)
+                continue
             for i in "12":
                 require(
                     int(x["thin" + i]) == (int(x["bare" + i]) if k == "auth" else 0)
@@ -133,12 +184,16 @@ def export(dest):
                     )
                 )
         if k == "auth":
-            access.extend(rows)
+            access.extend(sample_rows)
             continue
-        for policy in POLICIES:
+        for policy in policies:
+            rows = (
+                with_markers(sample_rows) if policy.startswith("wire") else sample_rows
+            )
+            algorithm = policy.replace("wire", "cap")
             meta = {"arm": a, "case": k, "trial": t, "policy": policy}
-            trace = cost(rows, policy)
-            if policy == "cap3":
+            trace = cost(rows, algorithm)
+            if policy == measured:
                 for x, y in zip(rows, trace, strict=True):
                     for f in (
                         "pair",
@@ -185,7 +240,7 @@ def export(dest):
                             else x
                             for x in rows
                         ]
-                        steps = cost(changed, policy)
+                        steps = cost(changed, algorithm)
                         loss = loss_on_restore(changed, steps)
                         windows.append(
                             dict(
@@ -204,7 +259,8 @@ def export(dest):
         ("periods", periods),
         ("permissions", access),
     ):
-        save(dest / (name + ".csv"), records)
+        if records:
+            save(dest / (name + ".csv"), records)
 
 
 def select_packet(stats, sent, arm):
@@ -218,13 +274,13 @@ def select_packet(stats, sent, arm):
     return ("shared" if first["index"] else "full"), sent[0]
 
 
-def verify_delivery(dest):
+def verify_delivery(dest, study="ceiling"):
     from .brief_meter import charge
     from .delta_table import frames
     from .owner_probe import race
 
     outcomes = []
-    for arm, case, t in groups():
+    for arm, case, t in groups(study):
         if arm not in ("source_clear", "source_hidden", "source_front"):
             continue
         q = release(t) + 1
@@ -264,15 +320,28 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collect", type=Path)
     parser.add_argument("--verify-delivery", type=Path)
+    parser.add_argument(
+        "--study", choices=("ceiling", "local", "wide"), default="ceiling"
+    )
     args = parser.parse_args()
     if args.verify_delivery:
         require(not args.collect)
-        verify_delivery(args.verify_delivery)
+        verify_delivery(args.verify_delivery, args.study)
         raise SystemExit
     dest = args.collect or Path(".")
     if args.collect:
         from .recovery_check import check
 
-        capture(dest, groups, task=capped_task)
-        check(dest, groups)
-    export(dest)
+        def jobs():
+            return groups(args.study)
+
+        if args.study == "ceiling":
+            capture(dest, jobs, task=capped_task)
+        else:
+            from .host_local import capture as capture_local
+            from .host_local import observe_documents
+
+            capture_local(dest, jobs)
+            observe_documents(dest, jobs)
+        check(dest, jobs, primary=args.study != "wide")
+    export(dest, args.study)
