@@ -73,3 +73,38 @@ test("release cannot reset a spent seed, exceed the combined cap or rescue a tin
     splitSettle(s,attempt,0)
   }
 })
+
+test("a late first probe cannot grow its allowance with the history",async()=>{
+  const {cappedPlan,cappedSettle}=await import("./split.mjs")
+  const s=fresh()
+  function step(i,full,gain,fee=0){
+    const d=cappedPlan(s,i,"high",full,gain)
+    settle(s,d,fee)
+    cappedSettle(s,d,fee)
+    return d
+  }
+  step(0,967,0)
+  assert.equal(step(1,2968,0).share,false)
+  assert.equal(step(0,3968,1000).share,false)
+  assert.equal(step(1,3967,1000,4000).share,true)
+  assert.equal(s.credit,-3000)
+  for(let j=0;j<16;j++)assert.equal(step(0,1000,900).share,false)
+  assert.equal(cappedPlan(fresh(),0,"high",50000,10000).share,false)
+})
+
+test("at most one stage can borrow per question, and declared text counts even on fallback",async()=>{
+  const {cappedPlan,cappedSettle}=await import("./split.mjs")
+  const s=fresh()
+  const first=cappedPlan(s,0,"high",967,100,4)
+  settle(s,first,0)
+  cappedSettle(s,first,0)
+  assert.equal(s.credit,96)
+  assert.equal(cappedPlan(s,1,"high",1200,200,4).share,false)
+  assert.equal(cappedPlan(s,1,"high",100,41,4).share,true)
+  assert.equal(cappedPlan(s,1,"high",100,40,4).share,false)
+  const skip=cappedPlan(s,1,"low",1100,100,4)
+  settle(s,skip,0)
+  cappedSettle(s,skip,0)
+  assert.equal(s.credit,92)
+  assert.equal(cappedPlan(s,1,"high",1200,200,4).share,true)
+})

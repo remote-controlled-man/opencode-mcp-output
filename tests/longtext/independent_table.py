@@ -176,6 +176,39 @@ def totals(trace):
     )
 
 
+def summarize(trials, arms):
+    summary = []
+    for policy in dict.fromkeys(x["policy"] for x in trials):
+        for arm in (*arms, "normal", "all"):
+            sample = [
+                x
+                for x in trials
+                if x["policy"] == policy
+                and (
+                    arm == "all"
+                    or x["arm"] == arm
+                    or arm == "normal"
+                    and x["arm"] in ("source_clear", "source_anon")
+                )
+            ]
+            if not sample:
+                continue
+            summary.append(
+                dict(
+                    policy=policy,
+                    arm=arm,
+                    sessions=len(sample),
+                    **totals(sample),
+                    losing=sum(x["net"] < 0 for x in sample),
+                    immediate=sum(
+                        x[k] == 0 for x in sample for k in ("first", "second")
+                    ),
+                    never=sum(x[k] < 0 for x in sample for k in ("first", "second")),
+                )
+            )
+    return summary
+
+
 def export(dest, *, spot=False):
     data = read(dest / "ledger.csv")
     trials, windows, checks, periods = [], [], [], []
@@ -251,35 +284,7 @@ def export(dest, *, spot=False):
                                     **totals(evaluate(changed, policy)),
                                 )
                             )
-    summary = []
-    for policy in dict.fromkeys(x["policy"] for x in trials):
-        for arm in (*INDEPENDENT, "normal", "all"):
-            sample = [
-                x
-                for x in trials
-                if x["policy"] == policy
-                and (
-                    arm == "all"
-                    or x["arm"] == arm
-                    or arm == "normal"
-                    and x["arm"] in ("source_clear", "source_anon")
-                )
-            ]
-            if not sample:
-                continue
-            summary.append(
-                dict(
-                    policy=policy,
-                    arm=arm,
-                    sessions=len(sample),
-                    **totals(sample),
-                    losing=sum(x["net"] < 0 for x in sample),
-                    immediate=sum(
-                        x[k] == 0 for x in sample for k in ("first", "second")
-                    ),
-                    never=sum(x[k] < 0 for x in sample for k in ("first", "second")),
-                )
-            )
+    summary = summarize(trials, INDEPENDENT)
     for name, table in (
         ("summary", summary),
         ("trials", trials),

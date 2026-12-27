@@ -152,3 +152,82 @@ def external_change(issuer, started, done):
     started.set()
     issuer.revoke()
     done.set()
+
+
+class BoundDeliveryTests(unittest.TestCase):
+    def test_no_ticket_or_send_for_unbound_or_replaced_authority(self):
+        from .delivery import BoundOwner, GrantSource
+
+        grants = [{"name": "read", "args": "{}"}]
+        issuer = Authority(grants)
+        source = GrantSource(issuer)
+        owner = BoundOwner(issuer, source)
+        token = owner.lease()
+        writes = []
+        owner.write(token, {"input": []}, lambda: writes.append("ok"))
+        for current in (None, Authority(grants)):
+            source.replace(current)
+            with self.assertRaises(PermissionError):
+                owner.lease()
+            with self.assertRaises(PermissionError):
+                owner.write(token, {"input": []}, lambda: writes.append("oops"))
+        self.assertEqual(writes, ["ok"])
+
+    def test_wrong_identity_cannot_get_a_lease_even_if_the_issuer_is_live(self):
+        from .delivery import BoundOwner, GrantSource
+        from .owner_probe import race
+
+        grants = [{"name": "read", "args": "{}"}]
+        for source in [None, GrantSource(), GrantSource(Authority(grants))]:
+            owner = BoundOwner(Authority(grants), source)
+            with self.assertRaises(PermissionError):
+                owner.lease()
+            with self.assertRaises(PermissionError):
+                owner.write(
+                    owner.ticket, {"input": []}, lambda: self.fail("unexpected send")
+                )
+        for mode in ("missing", "mismatch", "replace", "disconnect", "silent"):
+            result = race(1, mode, bound=True)
+            self.assertEqual((result["received"], result["denied"]), (0, 1))
+            self.assertEqual(result["issued"], int(mode not in ("missing", "mismatch")))
+
+    def test_replacement_waits_for_write_and_cannot_reuse_a_retired_issuer(self):
+        from .delivery import BoundOwner, GrantSource
+
+        grant = [{"name": "read", "args": "{}"}]
+        issuer = Authority(grant)
+        replacement = Authority(grant)
+        source = GrantSource(issuer)
+        old = BoundOwner(issuer, source)
+        entered, done = threading.Event(), threading.Event()
+
+        def swap():
+            entered.set()
+            source.replace(replacement)
+            done.set()
+
+        actor = threading.Thread(target=swap)
+
+        def send():
+            actor.start()
+            self.assertTrue(entered.wait(2))
+            self.assertFalse(done.wait(0.02))
+
+        old.write(old.lease(), {"input": []}, send)
+        actor.join(3)
+        self.assertTrue(done.is_set())
+        new = BoundOwner(replacement, source)
+        self.assertFalse(new.permits(old.ticket, {"input": []}))
+        self.assertEqual(new.lease(), new.ticket)
+        source.replace(issuer)
+        with self.assertRaises(PermissionError):
+            old.lease()
+
+    def test_busy_issuer_blocks_a_previously_checked_write(self):
+        from .delivery import BoundOwner, GrantSource
+
+        issuer = Authority([{"name": "read", "args": "{}"}])
+        owner = BoundOwner(issuer, GrantSource(issuer))
+        ticket = owner.lease()
+        with issuer.hold(), self.assertRaises(PermissionError):
+            owner.write(ticket, {"input": []}, lambda: self.fail("detached write"))

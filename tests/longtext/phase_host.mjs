@@ -1,12 +1,12 @@
 // Only the disposable two-request OpenCode benchmark installs this hook.
 import { appendFileSync } from "node:fs"
 import { createHash } from "node:crypto"
-import { choose,tokens } from "./meter.mjs"
+import { choose,tokens,measure } from "./meter.mjs"
 import { evidence as sourceEvidence,accepts } from "./source.mjs"
 import { fieldState,currentTask } from "./fields.mjs"
 import { obligations } from "./terms.mjs"
 import { direct,standing,ordinary } from "./scope.mjs"
-import { splitPlan,splitSettle } from "./split.mjs"
+import { cappedPlan,cappedSettle,splitPlan,splitSettle } from "./split.mjs"
 import { confidence,budget,observe } from "./confidence.mjs"
 import { normalize } from "./local_cues.mjs"
 import { infer,decide,feedback } from "./intent.mjs"
@@ -14,6 +14,21 @@ import { fresh,plan,settle } from "./phase.mjs"
 
 const slot=(e,s)=>"stage:"+createHash("sha256").update(JSON.stringify(
   [e.sessionID,e.agent,s.epoch,s.grants.map(g=>[g.name,g.args])])).digest("hex")
+
+// Price markers in the entire repeated history. Keep the wire text untouched.
+function declarationCost(full,original){
+  let changed=false
+  const input=full.input.map(p=>{
+    if(p.role!=="user" || !Array.isArray(p.content))return p
+    const part=p.content.at(-1)
+    if(typeof part?.text!=="string")return p
+    const text=part.text.replace(/^history=(none|required)\n/u,"")
+    if(text===part.text)return p
+    changed=true
+    return {...p,content:p.content.with(-1,{...part,text})}
+  })
+  return changed?original-measure({...full,input}):0
+}
 
 function historical(t,id){
   const a=t.full.input
@@ -59,6 +74,8 @@ export async function attachPhase(ctx,config){
   const terms=source && config.terms===true
   const recovery=terms && config.recovery===true
   const independent=recovery && config.independent===true
+  const capped=config.capped===true
+  if(capped && !independent)throw Error("A bound sender is required")
   let pending,first
   await ctx.session.hook("http.response",async e=>{
     if(e.kind!=="primary" || !pending)return
@@ -87,9 +104,15 @@ export async function attachPhase(ctx,config){
         extra=t.costs[0]+control+tokens("OK")
       }
     }
-    if(denied)t.state=config.policy==="signal" && t.state.veto?{...fresh(),veto:true}:fresh()
+    if(denied && capped){
+      const {seed,toll}=t.d
+      t.state={...fresh(),seed,misses:t.state.misses??0,credit:Math.min(0,t.state.credit)-toll-control}
+      if(t.d.i===0 && t.d.share)t.state.front=true
+    }
+    else if(denied)t.state=config.policy==="signal" && t.state.veto?{...fresh(),veto:true}:fresh()
     else settle(t.state,t.d,extra)
-    if(split && !denied)splitSettle(t.state,t.d,extra)
+    if(capped && !denied)cappedSettle(t.state,t.d,extra)
+    else if(split && !denied)splitSettle(t.state,t.d,extra)
     else if(risk && !denied)observe(t.state,t.d.i,t.d.reason,extra,t.costs[0],t.d.gain)
     else if(intent && !denied)feedback(t.state,t.d.i,t.d.reason,extra,owned)
     if(extra && config.policy==="signal")t.state.veto=true
@@ -113,7 +136,7 @@ export async function attachPhase(ctx,config){
     const signal=config.policy==="signal"
     const ticket=signal?config.signal?.():null
     const valid=matches(ticket,e,scope,stage,version) && ["compact","original"].includes(ticket.history)
-    const storageKey=independent?"independent:"+key:recovery?"recovery:"+key:terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
+    const storageKey=capped?"capped:"+key:independent?"independent:"+key:recovery?"recovery:"+key:terms?"terms:"+key:source?"source:"+key:scoped?"scope:"+key:split?"split:"+key:risk?"risk:"+key:owned?"owned:"+key:intent?"intent:"+key:signal?JSON.stringify(["signal",key,version,valid?ticket.job:null]):key
     const state=await ctx.storage.get(storageKey)??fresh()
     const {costs,index:best,gain}=choose(views)
     let d
@@ -134,7 +157,11 @@ export async function attachPhase(ctx,config){
         const pass=terms?(!independent || history==="none") && !evidence.blocked && accepts({...evidence,standing:false,contract:evidence.held},stage) &&
           (stage===1 || evidence.source==="named"):
           source?accepts(evidence,stage):!scoped || evidence.taskOK && !evidence.standing && evidence.argsOK
-        d={...splitPlan(state,stage,pass?level:"low",costs[0],gain,evidence?.released),cue,prior,level,...evidence}
+        const approved=pass?level:"low"
+        const decision=capped?
+          cappedPlan(state,stage,approved,costs[0],gain,declarationCost(views[0],costs[0])):
+          splitPlan(state,stage,approved,costs[0],gain,evidence?.released)
+        d={...decision,cue,prior,level,...evidence}
       }
       else{
         const reason=risk?budget(state,stage,level,costs[0],gain):decide(state,stage,cue,costs[0],gain,owned)

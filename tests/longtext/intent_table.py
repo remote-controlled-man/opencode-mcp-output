@@ -173,6 +173,9 @@ def collect(dest, *, sessions=groups, task=None, count=16):
                         r[f"{field}{i}"] = int(s["d"][field])
                 if arm.startswith("source_"):
                     r[f"source{i}"] = s["d"]["source"]
+                    if "cap" in s["d"]:
+                        for field in ("cap", "toll"):
+                            r[f"{field}{i}"] = s["d"][field]
                     if "history" in s["d"]:
                         r[f"history{i}"] = s["d"]["history"]
                     if "revision" in s["d"]:

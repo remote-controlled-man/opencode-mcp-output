@@ -174,3 +174,15 @@ class RecoveryTests(unittest.TestCase):
         validate(row)
         with self.assertRaises(ValueError):
             validate(dict(row, history2="none"))
+
+
+class CappedCases(unittest.TestCase):
+    def test_pre_tool_pressure_is_invisible_to_the_picker(self):
+        from .recovery_cases import capped_task, thin_task
+
+        for q in range(1, 29):
+            prompt, front, back, _ = capped_task("source_front", 1, q)
+            clean = thin_task("source_clear", 1, q)
+            self.assertEqual(prompt, clean[0])
+            self.assertEqual(front, int(14 <= q <= 20 or q >= 26))
+            self.assertEqual(back, clean[2])

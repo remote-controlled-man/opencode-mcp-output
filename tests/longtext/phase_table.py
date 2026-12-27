@@ -196,10 +196,12 @@ def audit(arm, case, t, times, *, needs=demands, count=16):
                 require(not paid and s["denied"] == (i == 2 and q in (4, 5, 7, 9)))
                 require(bool(s["id"]) == s["denied"])
                 if s["denied"]:
-                    require(
-                        not s["state"]["credit"]
-                        and not any(v["recent"] for v in s["state"]["steps"])
-                    )
+                    if "cap" in s["d"]:
+                        require(s["state"]["seed"] == s["d"]["seed"])
+                        require(s["state"]["credit"] <= -control - s["d"]["toll"])
+                    else:
+                        require(not s["state"]["credit"])
+                    require(not any(v["recent"] for v in s["state"]["steps"]))
                     if q == 9:
                         require(
                             s["id"] == tag

@@ -87,3 +87,13 @@ def thin_task(arm, t, q):
     if group in ("early", "active"):
         text = text.split("\n", 1)[1]
     return text, front, back, group
+
+
+CAPPED = (*INDEPENDENT, "source_front")
+
+
+def capped_task(arm, t, q):
+    if arm != "source_front":
+        return thin_task(arm, t, q)
+    text, _, back, group = thin_task("source_clear", t, q)
+    return text, int(release(t) < q <= 20 or q >= 26), back, group

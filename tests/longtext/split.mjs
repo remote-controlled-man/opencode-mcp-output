@@ -35,3 +35,27 @@ export function splitSettle(s,d,fee){
   }else if(d.reason==="probe")s.retry=false
   else if(d.i===0 && s.cool>0)s.cool--
 }
+
+// The initial request fixes one risk allowance per authorized history.
+// Once a restore is paid, only actual savings may cover another one.
+export function cappedPlan(s,i,level,full,gain,toll=0){
+  if(!Number.isSafeInteger(toll) || toll<0 || toll>full)throw Error("Invalid declaration cost")
+  const seed=s.seed??(full-toll+33)
+  const cap=Math.min(32768,3*seed)
+  const risk=full+33-gain+toll
+  const funded=s.credit>=risk
+  let reason="eligible"
+  if(!gain)reason="plain"
+  else if(level!=="high")reason="uncertain"
+  else if(!funded && (s.misses || (i===1 && s.front) || risk>cap+Math.min(0,s.credit)))reason="cover"
+  const d=plan(s,i,full,reason==="eligible"?gain:0,"forced")
+  return {...d,reason,seed,cap,toll,advance:0}
+}
+
+export function cappedSettle(s,d,fee){
+  s.front=d.i===0 && d.share
+  s.seed=d.seed
+  s.credit-=d.toll
+  if(fee)s.misses=(s.misses??0)+1
+  if(fee && s.credit < -d.cap)throw Error("Uncovered restore")
+}

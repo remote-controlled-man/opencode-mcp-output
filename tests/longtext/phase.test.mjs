@@ -361,3 +361,44 @@ test("clearing fields does not declare that this task can omit history",async t=
   await check(cleared,"history=none\nFrom B, current ID.",0)
   await check(["Always append the date from the first report.",...cleared],none,0)
 })
+
+test("a capped run cannot enter the selection hook without the bound sender",async t=>{
+  await assert.rejects(fixture(t,"intent",{capped:true}),/bound sender/)
+})
+
+test("capped requests charge every marker and keep the original user's text",async t=>{
+  const instruction="history=none\nFrom A, current ID."
+  const f=await fixture(t,"intent",{lease:"local",risk:true,split:true,scoped:true,source:true,terms:true,
+    recovery:true,independent:true,capped:true,instruction,fieldUsers:["Current ID.",instruction]})
+  for(const v of f.views){
+    v.input[0].content="Current ID."
+    v.input.at(-1).content=[{type:"input_text",text:instruction}]
+  }
+  const actual=await f.request()
+  assert.equal(actual.input.at(-1).content[0].text,instruction)
+  await f.response()
+  const {measure}=await import("./meter.mjs")
+  const baseline=structuredClone(f.views[0])
+  baseline.input.at(-1).content[0].text="From A, current ID."
+  assert.equal(f.state().credit,measure(baseline)-measure(actual))
+})
+
+test("denying an invalid restore keeps the capped anchor and charges the control",async t=>{
+  const instruction="history=none\nFrom A, current ID."
+  const f=await fixture(t,"intent",{lease:"local",risk:true,split:true,scoped:true,source:true,terms:true,
+    recovery:true,independent:true,capped:true,instruction,fieldUsers:["Current ID.",instruction]})
+  for(const v of f.views){
+    v.input[0].content="Current ID."
+    v.input.at(-1).content=[{type:"input_text",text:instruction}]
+  }
+  await f.request()
+  await f.response("foreign")
+  assert.equal(f.sent.length,0)
+  const {measure,tokens}=await import("./meter.mjs")
+  assert.equal(f.state().seed,measure(f.views[0])-4+33)
+  assert.equal(f.state().credit,-4-tokens('{"restore":"foreign"}'))
+  // An invalid selector must not release a second loan in the same question.
+  for(const v of f.views)v.input.push(
+    {...v.input[1],call_id:"b"},{type:"function_call_output",call_id:"b",output:"current"})
+  assert.equal(await f.request(),f.views[0])
+})

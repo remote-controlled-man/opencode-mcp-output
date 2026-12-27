@@ -18,14 +18,14 @@ from .brief_cli import NAME, PROMPT, install
 from .brief_meter import charge, output
 from .confidence_cases import ARMS as RISK
 from .confidence_cases import task as risk_task
-from .delivery import Authority, Owner
+from .delivery import Authority, BoundOwner, GrantSource, Owner
 from .demand import ENCODERS, wire
 from .intent_cases import ARMS, demand, detailed, instruction
 from .large_run import length, tokens
 from .measure import check
 from .owner_cases import ARMS as OWNED
 from .owner_cases import task
-from .recovery_cases import INDEPENDENT, LONG, independent_task, thin_task
+from .recovery_cases import CAPPED, LONG, capped_task, independent_task, thin_task
 from .recovery_cases import task as long_task
 from .scope_cases import ARMS as SCOPED
 from .scope_cases import detail
@@ -186,6 +186,14 @@ def declaration(arm, q):
     return job
 
 
+def bounded(independent, setting):
+    if setting is None:
+        return False
+    if setting != "1" or not independent:
+        raise ValueError("Capped trials require the independent policy and bound relay")
+    return True
+
+
 def run(dest, kind, trial, count, *, delta=False):
     driver.check_version()
     dest.mkdir()
@@ -203,10 +211,11 @@ def run(dest, kind, trial, count, *, delta=False):
         "lock": "serial",
     }
     independent = os.getenv("LAB_INDEPENDENT") == "1" and scenario in (
-        *INDEPENDENT,
+        *CAPPED,
         "source_access",
         PROOF,
     )
+    capped = bounded(independent, os.getenv("LAB_CAPPED"))
     recovery = independent or scenario in LONG or os.getenv("LAB_RECOVERY") == "1"
     terms = recovery or os.getenv("LAB_TERMS") == "1" or scenario in NEW
     adaptive = (
@@ -231,7 +240,9 @@ def run(dest, kind, trial, count, *, delta=False):
         if scenario in RISK
         else task
     )
-    if independent:
+    if capped:
+        prompt_task = capped_task
+    elif independent:
         prompt_task = thin_task if os.getenv("LAB_THIN") == "1" else independent_task
     intent = owned or scenario in ARMS
     phased = (
@@ -293,6 +304,7 @@ def run(dest, kind, trial, count, *, delta=False):
         name = server + "_" + tool
         grants = [{"name": name, "args": wire(args(s))} for s in ("one", "two")]
         authority = Authority(grants) if owned else None
+        binding = GrantSource(authority) if capped else None
         for q in range(1, count + 1):
             code = 713 if q < 7 or q >= 11 else 835
             if variant:
@@ -509,8 +521,13 @@ def run(dest, kind, trial, count, *, delta=False):
                         native["host"]["independent"] = independent
                     if adaptive or scenario in SCOPED:
                         native["host"]["scoped"] = True
-                follow.owner = Owner(authority)
-                native["host"]["lease"] = follow.owner.ticket
+                if capped:
+                    follow.owner = BoundOwner(authority, binding)
+                    native["host"]["capped"] = True
+                    native["host"]["lease"] = follow.owner.lease()
+                else:
+                    follow.owner = Owner(authority)
+                    native["host"]["lease"] = follow.owner.ticket
             follow.host_only = hosted
 
             if controller:
@@ -769,7 +786,7 @@ if __name__ == "__main__":
         prefix not in SOURCE
         and prefix not in NEW
         and prefix not in LONG
-        and not (os.getenv("LAB_INDEPENDENT") == "1" and prefix in INDEPENDENT)
+        and not (os.getenv("LAB_INDEPENDENT") == "1" and prefix in CAPPED)
         and prefix not in SCOPED
         and prefix not in SPLIT
         and prefix not in RISK

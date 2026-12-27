@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from .adaptive_table import require, save
 from .brief_meter import charge, output, tokens
-from .delivery import Authority, Owner, relay
+from .delivery import Authority, BoundOwner, GrantSource, Owner, relay
 from .delta_table import frames
 from .native_share import driver, run
 
@@ -122,7 +122,7 @@ def setup(folder, t, mode, count=0, partial=0, aux=None, aux_bytes=None):
     }
 
 
-def race(t, case, *, packet=None, permission=None):
+def race(t, case, *, packet=None, permission=None, bound=False):
     target = []
 
     class Sink(http.server.BaseHTTPRequestHandler):
@@ -141,11 +141,27 @@ def race(t, case, *, packet=None, permission=None):
             self.end_headers()
 
     grant = [{"name": "read", "args": "{}"}]
+    modes = ("clean", "silent", "detached")
+    if bound:
+        modes += ("missing", "mismatch", "replace", "disconnect")
+        require(case in modes)
     if packet is not None:
-        require(case in ("clean", "silent", "detached") and permission is not None)
+        require(case in modes and permission is not None)
         grant = [permission]
     issuer = Authority(grant)
-    owner = Owner(issuer)
+    if bound:
+        source = GrantSource(Authority(grant) if case == "mismatch" else issuer)
+        owner = BoundOwner(issuer, None if case == "missing" else source)
+        issued = False
+        try:
+            issued = owner.lease() == owner.ticket
+        except PermissionError:
+            require(case in ("missing", "mismatch"))
+        require(issued == (case not in ("missing", "mismatch")))
+        # Even when the host declined a lease, exercise the write guard
+        # with the internal ticket to verify an attempted send is denied.
+    else:
+        owner = Owner(issuer)
     body = {
         "input": [
             {
@@ -223,6 +239,8 @@ def race(t, case, *, packet=None, permission=None):
 
                 def change():
                     external["allowed"] = False
+                    if bound and case in ("replace", "disconnect"):
+                        source.replace(Authority(grant) if case == "replace" else None)
                     if case == "silent":
                         withdraw(issuer)
                         require(not owner.revoked)
@@ -249,6 +267,7 @@ def race(t, case, *, packet=None, permission=None):
             return {
                 "trial": t,
                 "case": case,
+                **({"issued": int(issued)} if bound else {}),
                 "received": len(target),
                 "denied": owner.rejected,
                 "stale": int(case in ("silent", "detached") and bool(target)),

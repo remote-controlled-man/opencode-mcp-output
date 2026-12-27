@@ -54,9 +54,12 @@ class Owner:
         with self.lock:
             self.revoked = True
 
+    def _hold(self):
+        return self.authority.hold()
+
     def permits(self, ticket, body):
         try:
-            with self.lock, self.authority.hold():
+            with self.lock, self._hold():
                 return self._valid_packet(ticket, body)
         except PermissionError:
             return False
@@ -104,10 +107,56 @@ class Owner:
         return pending is None
 
     def write(self, ticket, body, send):
-        with self.lock, self.authority.hold():
+        with self.lock, self._hold():
             if not self._valid_packet(ticket, body):
                 raise PermissionError("revoked or outside the local grant")
             send()
+
+
+class GrantSource:
+    """Sender-local binding. Replacement waits for writes and retires old grants."""
+
+    def __init__(self, issuer=None):
+        self._lock = threading.Lock()
+        self._issuer = issuer
+
+    def replace(self, issuer):
+        with self._lock:
+            if self._issuer is issuer:
+                return
+            if self._issuer is not None:
+                self._issuer.revoke()
+            self._issuer = issuer
+
+    @contextmanager
+    def hold(self, pinned):
+        if not self._lock.acquire(timeout=1):
+            raise PermissionError("binding unavailable")
+        try:
+            if self._issuer is not pinned:
+                raise PermissionError("authority unavailable or replaced")
+            with pinned.hold():
+                yield
+        finally:
+            self._lock.release()
+
+
+class BoundOwner(Owner):
+    """Only a trusted host supplies the grant source, never the packet."""
+
+    def __init__(self, authority, source=None):
+        super().__init__(authority)
+        self._source = source
+
+    def _hold(self):
+        if not isinstance(self._source, GrantSource):
+            raise PermissionError("no authoritative binding")
+        return self._source.hold(self.authority)
+
+    def lease(self):
+        if not self.permits(self.ticket, {"input": []}):
+            raise PermissionError("sharing unavailable")
+        return self.ticket
 
 
 @contextmanager
