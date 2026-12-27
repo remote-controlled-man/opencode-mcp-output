@@ -38,8 +38,8 @@ def settle(r, policy, need):
     return first, fee, 1
 
 
-def admit(r, policy, credit, cap):
-    if (
+def eligible(r):
+    return not (
         r["history"] != "none"
         or r["level"] != "high"
         or r["blocked"]
@@ -48,7 +48,11 @@ def admit(r, policy, credit, cap):
         or not (r["simple"] or r["format"])
         or r["source"] == "mismatch"
         or (r["stage"] == 1 and r["source"] != "named")
-    ):
+    )
+
+
+def admit(r, policy, credit, cap):
+    if not eligible(r):
         return False
     gain = r["g"] if policy == "legacy" else r["f"] - r["compact"]
     if gain <= 0:

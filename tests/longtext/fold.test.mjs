@@ -246,3 +246,46 @@ test("filling the only delta removes its guide and restores the exact full frame
   assert.equal(plan.repair("b").instructions,undefined)
   assert.deepEqual(plan.repair("b"),plan.full)
 })
+
+test("a local consumer can request several changed originals in one atomic batch",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const scope={...opts,managed:[name],native:true,inline:true,delta:"splice"}
+  const input=["a","b","c","d","e","f","g","h"].flatMap(id=>[user,...pair(id,text+id),ok])
+  input.push(user,...pair("now",text+"current"))
+  const plan=prepareHistory({tools:frame.tools,input},scope,new Set(["a","b","c","d","e","f","g","h","now"]))
+  const keep=structuredClone(plan.compact)
+  const fixed=plan.repairMany(["d","b"])
+  assert.deepEqual(fixed.input[6],input[6])
+  assert.deepEqual(fixed.input[14],input[14])
+  assert.equal(JSON.parse(fixed.input[10].output).from,"a")
+  assert.deepEqual(fixed.input.at(-1),input.at(-1))
+  assert.equal(fixed.instructions,keep.instructions)
+  assert.deepEqual(plan.repairMany(["b","d"]),fixed)
+  for(const bad of [[],["b","b"],["b","now"],["b","a"],["d","absent"],"bd",["b","c","d","e","f","g","h"]])
+    assert.throws(()=>plan.repairMany(bad),/denied/)
+  assert.deepEqual(plan.compact,keep)
+})
+
+test("a mixed grant batch fails as a unit and only a complete repair drops the guide",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const scope={...opts,managed:[name],native:true,inline:true,delta:"splice"}
+  const input=[user,...pair("a",text),ok,user,...pair("b",text+"B"),ok,
+    user,...pair("c",text+"C"),ok,user,...pair("x",text+"X",name,'{"path":"other"}'),ok,user]
+  const plan=prepareHistory({tools:frame.tools,input},scope,new Set(["a","b","c","x"]))
+  assert.throws(()=>plan.repairMany(["b","x"]),/denied/)
+  assert.deepEqual(plan.repairMany(["c","b"]),plan.full)
+  assert.equal(plan.full.input[14].output,"Snapshot unavailable")
+  scope.grants=[]
+  assert.throws(()=>plan.repairMany(["b","c"]),/denied/)
+})
+
+test("a two-slot reservation cannot be spent on a larger or invalid batch",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const scope={...opts,managed:[name],native:true,inline:true,delta:"splice"}
+  const input=["a","b","c","d"].flatMap(id=>[user,...pair(id,text+id),ok])
+  input.push(user)
+  const plan=prepareHistory({tools:frame.tools,input},scope,new Set(["a","b","c","d"]))
+  assert.throws(()=>plan.repairMany(["b","c","d"],2),/denied/)
+  for(const limit of [0,7,2.5,null])assert.throws(()=>plan.repairMany(["b"],limit),/denied/)
+  assert.deepEqual(plan.repairMany(["b","d"],2).input[14],input[14])
+})

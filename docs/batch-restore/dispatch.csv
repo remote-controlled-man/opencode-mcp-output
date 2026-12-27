@@ -1,0 +1,13 @@
+trial,mode,setup_questions,setup_tokens,blocked_q,prior_sends,partial,delivered_after_revoke,aux3,aux3_bytes
+1,primary,2,42974,3,0,0,0,2,4726
+1,retry,2,42974,3,1,11004,0,2,4726
+1,silent_primary,2,42974,3,0,0,0,2,4726
+1,silent_retry,2,42990,3,1,11009,0,2,4726
+2,primary,2,43434,3,0,0,0,2,4718
+2,retry,2,43442,3,1,11124,0,2,4718
+2,silent_primary,2,43450,3,0,0,0,2,4718
+2,silent_retry,2,43434,3,1,11121,0,2,4718
+3,primary,2,43930,3,0,0,0,2,4736
+3,retry,2,43938,3,1,11247,0,2,4736
+3,silent_primary,2,43930,3,0,0,0,2,4736
+3,silent_retry,2,43922,3,1,11245,0,2,4736

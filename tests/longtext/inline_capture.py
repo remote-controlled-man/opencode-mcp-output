@@ -239,7 +239,7 @@ def audit(cases):
     observe_documents(dest, jobs)
 
 
-def delivery():
+def delivery(kinds=("compact", "fixed")):
     from .owner_probe import race
 
     out = Path("audit")
@@ -247,7 +247,7 @@ def delivery():
     for case in CASES:
         for t in range(1, 4):
             grant = fixture(Path(f"source_clear-{case}-{t}"), case == "web_long")
-            for kind in ("compact", "fixed"):
+            for kind in kinds:
                 packet = json.loads((out / f"{case}-{t}-{kind}.json").read_text())
                 size = charge(packet, LABEL)
                 for mode in (
