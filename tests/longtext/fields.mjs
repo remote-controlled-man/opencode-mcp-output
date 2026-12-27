@@ -3,14 +3,14 @@
 const command=/^fields@([1-9]\d{0,5}) = (-|[a-z][a-z0-9_]{0,31}(?:,[a-z][a-z0-9_]{0,31}){0,15})$/u
 const marker=/fields\s*@/iu
 
-export function fieldState(input,scope){
+export function fieldState(input,scope,{includeCurrent=false}={}){
   const bad={revision:-1,fields:[],blocked:true,released:false}
   const users=input.filter(p=>p.role==="user")
   if(scope.compacted || !users.length || !Array.isArray(scope.fieldUsers))return bad
   const source=scope.fieldUsers
   if(users.length!==source.length)return bad
   let fields=[],revision=0
-  for(let i=0;i<users.length-1;i++){
+  for(let i=0;i<users.length-(includeCurrent?0:1);i++){
     const c=users[i].content
     const parts=Array.isArray(c)?c:[c]
     const text=parts.map(x=>x?.text??x).join("\n")
