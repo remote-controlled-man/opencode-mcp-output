@@ -16,6 +16,7 @@
 | Does clearing fields remove the need for old evidence? | [Task declarations and silent revocation · EN / 中文](independent.md) |
 | Can we limit the loss from a false declaration? | [First attempts and authority at send time · EN / 中文](ceiling.md) |
 | Can declarations stay out of model history? | [Local declarations on longer documents · EN / 中文](local-history.md) |
+| Can the host repair a miss without resending the whole history? | [Single-result repair and changing OCR rows · EN / 中文](inline.md) |
 
 Immediate tool text, estimated request length and billed model usage measure different things. Each study lists its controls, data and limitations. Both catalog studies run locally. Neither changes the installed plugin. [See the discovery data](discovery-tables.md) or [read the Chinese summary](discovery.zh-CN.md).
 

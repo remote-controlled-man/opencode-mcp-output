@@ -20,9 +20,25 @@ def decode(original, patch):
     else:
         from .native_share import reconstruct
 
-        require(set(patch) == {"from", "sha256", "key_order", "box"})
+        require(set(patch) - {"rows"} == {"from", "sha256", "key_order", "box"})
         obj = json.loads(original)
         lines = obj["lines"]
+        if "rows" in patch:
+            from copy import deepcopy
+
+            rows = patch["rows"]
+            require(isinstance(rows, list) and 0 < len(rows) <= 256)
+            require(len(patch["box"]) == 4 and bool(lines))
+            result_lines = []
+            for ref in rows:
+                if isinstance(ref, str):
+                    result_lines.append(dict(deepcopy(lines[0]), text=ref))
+                else:
+                    require(type(ref) is int and 0 <= ref < len(lines))
+                    result_lines.append(deepcopy(lines[ref]))
+            obj["lines"] = lines = result_lines
+            obj["line_count"] = len(lines)
+            obj["full_text"] = "\n".join(row["text"] for row in lines)
         for key, values in patch["box"].items():
             require(key in ("width", "height", "min_x", "min_y"))
             series = values if isinstance(values, list) else [values] * len(lines)

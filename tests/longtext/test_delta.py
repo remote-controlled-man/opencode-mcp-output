@@ -78,3 +78,38 @@ class Decode(unittest.TestCase):
                 unpack(full, "c", key, json.dumps(invalid), [])
         with self.assertRaises(ValueError):
             unpack(full, "c", ("fetch", "two"), json.dumps(patch), [])
+
+    def test_ocr_row_map_restores_repeated_rows_and_literal_text_independently(self):
+        import base64
+        import hashlib
+        import json
+
+        def doc(lines):
+            return {
+                "line_count": len(lines),
+                "lines": [
+                    {
+                        "text": s,
+                        "bbox": {"min_x": x, "min_y": 2, "width": 3, "height": 4},
+                    }
+                    for x, s in enumerate(lines)
+                ],
+                "full_text": "\n".join(lines),
+            }
+
+        base = json.dumps(doc(["old"]))
+        obj = doc(["old", "新", "old"])
+        target = json.dumps(obj, indent=2, ensure_ascii=False)
+        patch = {
+            "from": "a",
+            "rows": [0, "新", 0],
+            "box": {"min_x": [0, 1, 2], "min_y": 2, "width": 3, "height": 4},
+            "key_order": [list(obj), ["text", "bbox"], list(obj["lines"][0]["bbox"])],
+            "sha256": base64.urlsafe_b64encode(hashlib.sha256(target.encode()).digest())
+            .decode()
+            .rstrip("="),
+        }
+        self.assertEqual(decode(base, patch), target)
+        for index in [False, -1, 1]:
+            with self.assertRaises(ValueError):
+                decode(base, dict(patch, rows=[index, "新", 0]))

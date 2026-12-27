@@ -189,3 +189,60 @@ test("coordinate patch restores exact JSON, including key order, refusing other 
   assert.equal(output(pack(moved),args,{deltaFault:"corrupt"}),pack(moved))
   assert.equal(output(pack(moved),args,{deltaFault:"missing"}),pack(moved))
 })
+
+test("mixed OCR preserves moved, missing and edited lines, order and the current version",async()=>{
+  const {restoreDelta}=await import("./fold.mjs")
+  const doc=(lines,x)=>JSON.stringify({line_count:lines.length,full_text:lines.join("\n"),
+    lines:lines.map((text,i)=>({text,bbox:{min_x:x,min_y:i,width:1,height:0.1},confidence:1}))},null,2)
+  const before=doc([text,"last","remove","🧭 旧"],0)
+  const after=doc(["🧭 新",text,"last"],0.25)
+  const run=(other,extra={})=>fold({tools:frame.tools,input:[
+    user,...pair("a",before),ok,user,...pair("b",other),ok,user,...pair("c",before)
+  ]},{...opts,managed:[name],native:true,inline:true,ordered:true,delta:"ocr",...extra},
+  new Set(["a","b","c"])).body.input
+  const result=run(after), patch=JSON.parse(result[6].output)
+  assert.equal(patch.from,"a")
+  assert.equal(restoreDelta("a",before,patch),after)
+  assert.equal(result[10].output,before)
+  assert.equal(restoreDelta("a",before,{...patch,rows:[-1,0,1]}),null)
+  assert.equal(run(after,{grants:[]})[6].output,"Snapshot unavailable")
+  for(const other of [after.replace("🧭 新","stale"),after.replace('"confidence": 1','"confidence": 0.8')])
+    assert.equal(run(other)[6].output,other)
+})
+
+test("a host can fill exactly one trusted historical slot without unmasking a revoked one",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const input=[user,...pair("a",text),ok,user,...pair("b",text+"B"),ok,
+    user,...pair("c",text+"C"),ok,user,...pair("d",text+"D",name,'{"path":"z"}'),ok,user,...pair("e",text+"E")]
+  const scope={...opts,native:true,managed:[name],inline:true,delta:"splice"}
+  const build=(s=scope)=>prepareHistory({tools:frame.tools,input},s,new Set(["a","b","c","d","e"]))
+  const plan=build()
+  const fixed=plan.repair("b")
+  assert.equal(fixed.input[6].output,text+"B")
+  assert.equal(JSON.parse(fixed.input[10].output).from,"a")
+  assert.equal(fixed.input[14].output,"Snapshot unavailable")
+  assert.equal(fixed.input[18].output,text+"E")
+  assert.notEqual(plan.compact.input[6].output,text+"B")
+  for(const id of ["a","d","e","unknown"])assert.throws(()=>plan.repair(id),/denied/)
+  assert.throws(()=>build({...scope,grants:[]}).repair("b"),/denied/)
+})
+
+test("host repair refuses ambiguous or unbound sessions and unmanaged historical calls",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const scope={...opts,managed:[name],native:true,inline:true,delta:"splice"}
+  const input=[user,...pair("a",text),ok,user,...pair("b",text+"B"),ok,user]
+  for(const [s,items] of [[{...scope,epoch:""},input],[scope,[...input,...pair("a",text)]],
+    [scope,[user,...pair("u",text,"other"),ok,user]]]){
+    assert.throws(()=>prepareHistory({tools:frame.tools,input:items},s,new Set(["a","b","u"])),/unbound/)
+  }
+})
+
+test("filling the only delta removes its guide and restores the exact full frame",async()=>{
+  const {prepareHistory}=await import("./inline.mjs")
+  const scope={...opts,managed:[name],native:true,inline:true,delta:"splice"}
+  const input=[user,...pair("a",text),ok,user,...pair("b",text+"B"),ok,user]
+  const plan=prepareHistory({tools:frame.tools,input},scope,new Set(["a","b"]))
+  assert.ok(plan.compact.instructions)
+  assert.equal(plan.repair("b").instructions,undefined)
+  assert.deepEqual(plan.repair("b"),plan.full)
+})

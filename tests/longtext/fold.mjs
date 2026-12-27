@@ -13,7 +13,7 @@ export function resolve(archive,scope,ref,now=Date.now()) {
   return saved.text
 }
 
-function boundary(items) {
+export function boundary(items) {
   const seen=new Set()
   let current=-1
   for (let i=0;i<items.length;i++){
@@ -179,7 +179,9 @@ function deltaMarker(list,mode,content,fault){
   const size=Buffer.byteLength(content)
   let best=null
   for(const anchor of list){
-    const edit=mode==="splice"?splicePatch(anchor.text,content):mode==="bbox"?bboxPatch(anchor.text,content):null
+    let edit
+    if(mode==="splice")edit=splicePatch(anchor.text,content)
+    else if(mode==="bbox" || mode==="ocr")edit=bboxPatch(anchor.text,content,mode==="ocr")
     if(!edit)continue
     const patch={from:anchor.id,...edit,sha256:digest(content)}
     const wire=JSON.stringify(patch)
@@ -197,25 +199,45 @@ function boxes(v){
     r?.bbox && Object.keys(r.bbox).length===4 && fields.every(k=>Number.isFinite(r.bbox[k])))
 }
 
-function bboxPatch(original,content){
+function bboxPatch(original,content,mixed){
   const a=layout(original),b=layout(content)
-  if(!boxes(a?.data)||!boxes(b?.data)||a.data.lines.length!==b.data.lines.length||
-     a.data.full_text!==b.data.full_text)return null
+  if(!boxes(a?.data)||!boxes(b?.data))return null
+  let rows
+  if(a.data.lines.length!==b.data.lines.length || a.data.full_text!==b.data.full_text){
+    if(!mixed || ![a,b].every(({data})=>data.lines.length<=256 &&
+      data.line_count===data.lines.length && data.lines.every(r=>typeof r.text==="string") &&
+      data.full_text===data.lines.map(r=>r.text).join("\n")))return null
+    const index=new Map(a.data.lines.map((r,i)=>[r.text,i]))
+    rows=b.data.lines.map(r=>index.get(r.text)??r.text)
+    if(!rows.some(Number.isInteger))return null
+  }
   const box={}
   for(const k of fields){
     const values=b.data.lines.map(r=>r.bbox[k])
-    if(values.some((x,i)=>x!==a.data.lines[i].bbox[k])){
+    if(rows || values.some((x,i)=>x!==a.data.lines[i].bbox[k])){
       box[k]=values.every(x=>x===values[0])?values[0]:values
     }
   }
   if(!Object.keys(box).length)return null
-  return {box,key_order:[...b.orders.values()]}
+  return {box,rows,key_order:[...b.orders.values()]}
 }
 
 function moveBoxes(original,patch){
   const parsed=layout(original)
   if(!boxes(parsed?.data)||!Array.isArray(patch.key_order)||patch.key_order.length>16)return null
   const {data}=parsed
+  if("rows" in patch){
+    const {rows}=patch
+    if(!Array.isArray(rows)||!rows.length||rows.length>256||Object.keys(patch.box).length!==4)return null
+    const lines=data.lines
+    if(!rows.every(x=>typeof x==="string" || (Number.isInteger(x) && x>=0 && x<lines.length)))return null
+    data.lines=rows.map(x=>{
+      const base=lines[typeof x==="string"?0:x]
+      return {...base,bbox:{...base.bbox},text:typeof x==="string"?x:base.text}
+    })
+    data.line_count=rows.length
+    data.full_text=data.lines.map(r=>r.text).join("\n")
+  }
   for(const [k,val] of Object.entries(patch.box)){
     if(!fields.includes(k))return null
     if(Array.isArray(val)){
