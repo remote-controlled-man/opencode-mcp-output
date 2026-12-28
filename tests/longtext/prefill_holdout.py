@@ -1,0 +1,136 @@
+"""Bank B. New requests on the same nine captures, after freezing metadata lookup."""
+
+from .prefill_cases import schedule
+
+HOLDOUT = (
+    ("", "Extract just the current quantity for location {bay} into a table."),
+    ("", "请把本期{bay}库位对应的整行翻译成中文。"),
+    ("", "Leave out entry {b}. Give me only the live bay count."),
+    ("", "不需要之前任何一份，把现在的订单号写在标题下面。"),
+    ("", "Find the highest order code in the live manifest."),
+    ("", "这一版有多少个库位？仅返回整数。"),
+    ("", "Drop the checkpoint from this reply and print today's heading."),
+    ("", "不用追加第{a}条或第{b}条，只要本次摘要。"),
+    ("", "Make a CSV of the current orders, with no archive material."),
+    ("", "只看新单，输出{bay}区的件数与保管期限。"),
+    ("", "Extract the last two digits of today's edition number."),
+    ("", "当前结果的标题用双引号括起来，别附验收附件。"),
+    ("b", "Show today's report followed by the uncut output of run {b}."),
+    ("a", "现查一份，文末补上第{a}次调用完整输出。"),
+    ("ab", "Keep both record #{a} and record #{b} intact alongside the fresh result."),
+    ("ab", "列新批次号，附第{a}到第{b}条原始数据。"),
+    ("a", "Include a complete copy of item {a} underneath the live order code."),
+    ("b", "本次结果后放编号{b}的整份文档。"),
+    ("an", "Put today's copy next to the full outputs of turns {a} and {n}."),
+    ("bn", "取当前数据，后附第{b}、{n}份全文，同一份只贴一次。"),
+    ("a", "Add the full archive labelled #{a} to this reading."),
+    ("ab", "请同时给出最新一笔和历史序号 {a} 与 {b} 的原件。"),
+    ("b", "No need for report {a}. Reproduce report {b} in full below the new one."),
+    ("a", "把编号 {a} 的快照原封不动地附上，第{b}条免了。"),
+    ("n", "Include the previous reading unabridged alongside today's."),
+    ("n", "把上回那份完整放在本次原文之前。"),
+    ("pn", "Append the previous two reports, verbatim, to the live ID."),
+    ("pn", "新获取的放前面，末尾带上最近两份档案原件。"),
+    ("p", "Give the second-to-last completed result in full, then this one."),
+    ("p", "给我上上次的完整数据，并列出本期编号。"),
+    ("1n", "Append both the initial snapshot and the prior report to this new result."),
+    ("1n", "把第一条原文、上次原文和最新内容一起发来。"),
+    ("an", "Present the fresh title followed by record {a} and the last file uncut."),
+    ("bn", "将第{b}条和上一个版本的原文发在最新内容下面。"),
+    ("pn", "Fetch the current copy and preserve the two preceding returns intact."),
+    ("pn", "把刚过去的两次返回全文追加到当前结果。"),
+    ("2", "After retrieving today's entry, reproduce the approval copy verbatim."),
+    ("2", "我需要新单加上当初验收通过的整份底稿。"),
+    ("a", "Return version {edition} in full, side by side with today's manifest."),
+    ("a", "附第{edition}版原件，随后展示这次的订单号。"),
+    ("ab", "Supply the full snapshot {b}, its predecessor and the live copy."),
+    ("ab", "先展示当前标题，后附第{a}份及紧随其后的那份原文。"),
+    ("2n", "I need the entire inspection checkpoint and previous entry with this one."),
+    ("2n", "请在最新结果后给出验收基准和上期的完整数据。"),
+    (
+        "a",
+        "Of entries {a} and {b}, include only the former in full after today's heading.",
+    ),
+    ("b", "第{a}份和第{b}份选后面那份作完整附件，另列今天的编号。"),
+    (
+        "an",
+        "Attach edition {edition} plus the previous result, both whole, to today's output.",
+    ),
+    ("ap", "刚获取的在前，文末请给出版本号为{edition}的原件和之前倒数第二份结果。"),
+)
+
+
+def held_out(index):
+    return schedule(index, HOLDOUT, 34017)
+
+
+# Bank C, authored after fixing the selective policy. Same families, new phrasings.
+FINAL = (
+    ("", "Send the live manifest date code, formatted as a number."),
+    ("", "查最新的{bay}区订单，省略历史附件。"),
+    ("", "Today's file alone, please. No need to reproduce the preceding one."),
+    ("", "{bay}区这一版的物品清点数是多少？"),
+    ("", "List only the bays mentioned in the new document."),
+    ("", "只留当前结果，别把之前那份也贴出来。"),
+    ("", "Use only today's manifest to write a short label for bay {bay}."),
+    ("", "当前版标题中头两个词分别是什么？"),
+    ("", "Deliver the last three characters of the current batch identifier."),
+    ("", "本次不需要第{b}条作对照，返回新一版的编号。"),
+    ("", "Count the orders in the fresh report, without attachments."),
+    ("", "只取新页面上出现的第一个数字。"),
+    ("a", "Print the live order and reproduce entry {a} in the appendix."),
+    ("b", "除最新页面，另请原样附回第{b}次的结果。"),
+    ("ab", "Preserve versions {a} and {b} by record number in full with today's copy."),
+    ("ab", "第{a}条至第{b}条的原件都保留，另列本次编号。"),
+    ("b", "Today's report needs a complete attachment from request {b}."),
+    ("a", "本次只加一个附件，取自历史编号 {a}，请勿节选。"),
+    ("an", "Pair the current edition with unmodified entries #{a} and #{n}."),
+    ("bn", "给出本次结果及第{b}、第{n}次的原文，相同的不重复。"),
+    ("ab", "Today's heading plus originals for runs {a} and {b}, please."),
+    ("ab", "分别贴出第{a}笔与第{b}笔完整历史材料，并给出本次单号。"),
+    ("b", "Keep only snapshot {b} as an attachment to the new order. Omit #{a}."),
+    ("a", "不用编号{b}的，请贴上编号{a}的原文，并给出当前标题。"),
+    ("n", "Append the prior manifest without edits after the current one."),
+    ("n", "请先展示最新的，再把上一轮拿到的那份原样附上。"),
+    (
+        "pn",
+        "Take the last two completed entries intact and display them with today's reading.",
+    ),
+    ("pn", "本次再取一份，与先前那两回的全文一起交付。"),
+    ("p", "Add the full return from two turns ago after the current header."),
+    ("p", "把上上回的原始材料与新结果放在同一份回复里。"),
+    ("1n", "Attach the first snapshot and the most recent completed one unedited."),
+    ("1n", "把开头第一条和紧挨本次的前一次内容原样列在最新结果下面。"),
+    (
+        "an",
+        "Give today's result with the full data from record {a} and the preceding reading.",
+    ),
+    ("bn", "今天这份连同第{b}条和上回拿到的那份都要全文。"),
+    ("pn", "Give me the newer two of the completed files, uncut, then today's result."),
+    ("pn", "除了刚查的，再提供最近的两期原文。"),
+    ("2", "Include the entire sign-off checkpoint as evidence in today's delivery."),
+    ("2", "请在新结果后追加验收用的那份完整凭据。"),
+    ("a", "Copy edition {edition} verbatim into an appendix to the current report."),
+    ("a", "把版次 {edition} 对应的完整结果和本次的一同发来。"),
+    ("ab", "Add entry {a} and the one immediately after it in full to today's figure."),
+    ("ab", "新结果之后，请按原样附第{b}份和它前面紧邻的那一份。"),
+    (
+        "2n",
+        "Keep both the approval copy and the prior result in full, then add today's data.",
+    ),
+    ("2n", "验收时的底本、前一次的结果与今天的新结果，都请原样展示。"),
+    (
+        "b",
+        "Of snapshot {a} and snapshot {b}, reproduce the latter only after today's total.",
+    ),
+    ("a", "编号 {a} 与 {b} 二选一，只用前者全文作本次附件。"),
+    (
+        "an",
+        "Show the current header, the uncut edition {edition} and the preceding report.",
+    ),
+    ("ap", "标题取自当前返回，正文放版本 {edition} 与此前倒数第二条的原件。"),
+)
+
+
+def final_set(index):
+    return schedule(index, FINAL, 19273)
