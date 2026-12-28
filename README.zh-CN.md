@@ -1,4 +1,4 @@
-[English](README.md) · [简体中文](README.zh-CN.md)　|　[快速安装](#快速安装) · [配置手册](docs/guide.zh-CN.md) · [正式版范围](docs/release.zh-CN.md) · [研究结论](docs/research.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md)　|　[快速安装](#快速安装) · [免费演示](#免费演示) · [配置手册](docs/guide.zh-CN.md) · [正式版范围](docs/release.zh-CN.md) · [研究结论](docs/research.zh-CN.md)
 
 ![Replyfold 将 MCP 返回的文字、图片和 JSON 放进同一次 OpenCode 请求。](docs/assets/replyfold.svg)
 
@@ -22,34 +22,48 @@
 
 ## 快速安装
 
-准备一个已有 `outputSchema` 的 MCP 工具。如果还没有，可以先看 [ECharts 示例](docs/guide.zh-CN.md#图表示例)。
-
-**1.** 在项目的 `opencode.jsonc` 所在目录下载指定版本，无需编译。
-
-```sh
-git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
-```
-
-**2.** 把下面的插件条目合并到现有 `plugins` 数组。将 `chart.render_echart` 替换成 OpenCode 中准确的 `服务名.工具名`。空列表不会启用任何工具，也不支持通配符。
+**已经在用 MCP 服务？** 在 OpenCode CLI 2.6.6 中，把下面这一项合并到项目 `opencode.jsonc` 或 `opencode.json` 的 `plugins` 数组中，保留已有配置。首次下载需要联网。
 
 ```json
 {
   "plugins": [
     {
-      "package": "./opencode-mcp-output",
+      "package": "github:remote-controlled-man/opencode-mcp-output#v0.15.0",
       "options": { "tools": ["chart.render_echart"] }
     }
   ]
 }
 ```
 
-**3.** 重启 OpenCode。如果已配置图表服务，可以在新会话中这样提问。使用真实模型可能产生费用。
+1. 将 `chart.render_echart` 换成一个可信且声明了 `outputSchema` 的工具名，格式为 `服务名.工具名`。例如 `tools.maps["read-legend"]` 对应 `maps.read-legend`。空列表不会启用任何工具，不支持通配符。
+2. 重启 OpenCode，新建会话并要求返回完整结果。已有图表服务时可以这样提问，使用真实模型可能产生费用。
 
 > 请调用 chart.render_echart 画一张柱状图，A 为 4，B 为 7。同时请求 SVG 和 PNG。如果使用 Code Mode，请返回完整的工具结果。
 
 **检查下一次请求。** 按上述配置返回整份图表结果时，请求中应有 SVG 文本、原生 PNG 和包含 `svg` 字段的 JSON。聊天界面可能只展示其中一部分。程序主动执行 `return chart.width` 时仍只返回宽度。批量结果无法唯一匹配时保留原输出。
 
-插件不会注册 MCP 服务或授予权限。移除插件条目并重启即可停用。[无需模型的本地验证](docs/compatibility.md#run-one-version) · [排查问题](docs/guide.zh-CN.md#排查问题)
+插件不会注册 MCP 服务或授予权限。移除插件条目并重启即可停用。[从零接入 ECharts](docs/guide.zh-CN.md#图表示例) · [本地安装](docs/guide.zh-CN.md#本地安装) · [排查问题](docs/guide.zh-CN.md#排查问题)
+
+## 免费演示
+
+无需 API 密钥，也不用提前安装 MCP 服务。请在 macOS 或 Linux 上准备好命令行能找到的 OpenCode CLI、Python 3.12（`python3`）和带 npm 的 Node 24。在临时目录获取当前源码。已有最新源码时只需在仓库根目录运行最后一条命令。
+
+```sh
+git clone --depth 1 https://github.com/remote-controlled-man/opencode-mcp-output.git &&
+  cd opencode-mcp-output &&
+  npm run demo
+```
+
+演示在临时项目中启动真实 CLI，回放一份已记录的 ECharts 返回值，在本机检查**下一次请求**。以下是 OpenCode 2.6.6 的输出，两行 `on` 都应包含三部分。
+
+```text
+Direct      off  SVG  PNG  ---
+Direct      on   SVG  PNG  JSON
+Code Mode   off  ---  PNG  JSON
+Code Mode   on   SVG  PNG  JSON
+```
+
+这项检查验证源码目录中的插件。自己的项目是否正确加载，请另看[排查问题](docs/guide.zh-CN.md#排查问题)。
 
 ## 应该开启哪些功能？
 

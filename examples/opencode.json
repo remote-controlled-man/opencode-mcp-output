@@ -1,10 +1,9 @@
 {
   "plugins": [
     {
-      "package": "./opencode-mcp-output",
+      "package": "github:remote-controlled-man/opencode-mcp-output#v0.15.0",
       "options": {
-        "tools": ["chart.render_echart"],
-        "deduplicate": ["chart.render_echart"]
+        "tools": ["chart.render_echart"]
       }
     }
   ],

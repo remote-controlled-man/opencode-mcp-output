@@ -42,4 +42,11 @@ These settings **already ship**. Keep existing configurations working and leave 
 2. Exercise the [CLI matrix](compatibility.md) against the unpacked package. Include unselected tools, projections, ambiguous batches and exact PNG bytes. The scripted endpoint verifies request contents. It cannot establish model accuracy.
 3. Before widening any default, compare it with the core on matched inputs. Require correct, current answers with permission checks, account for reads, retries and lost cache credit, and report regressions by workload. For the closed history study, revisit only with new evidence for a repeatable net cost saving above 10% and a trusted authorization check at send time.
 
+### Installation and rollback
+
+- **Current pin** · Both READMEs and the chart starter point to `v0.15.0`. The [package check](../tests/package.test.mjs) compares the starter and both snippets. The [demo](guide.md#local-demo) is a source-checkout command added after that tag.
+- **Candidate** · Inspect `npm pack --dry-run --ignore-scripts`. Run the [demo and compatibility suite](compatibility.md#run-one-version) with `PLUGIN_DIR` set to the unpacked candidate. A passing local package test does not verify a GitHub download.
+- **Distribution** · Test the [pinned chart example](guide.md#try-it-with-an-actual-chart) from a fresh project, without a shadowing local plugin. Check both modes, then enable exact deduplication. Only the separate SVG should disappear. Check that removing the entry and restarting restores the host behavior.
+- **Upgrade** · Keep one entry. Save the working package reference and options before changing the pin. To roll back, restore that reference and those options and restart. No automatic version change is needed for existing users.
+
 [Runtime modules](design.md#runtime-map) · [Package manifest](../package.json) · [Study archive](research.md#release-notes-and-study-summaries)

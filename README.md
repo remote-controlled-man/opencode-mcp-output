@@ -1,4 +1,4 @@
-[English](README.md) · [简体中文](README.zh-CN.md)　|　[Install](#install) · [Guide](docs/guide.md) · [Release scope](docs/release.md) · [Research](docs/research.md)
+[English](README.md) · [简体中文](README.zh-CN.md)　|　[Install](#install) · [Free demo](#try-it-without-a-model) · [Guide](docs/guide.md) · [Release scope](docs/release.md) · [Research](docs/research.md)
 
 ![Replyfold for OpenCode. One MCP result carries text, an image and JSON.](docs/assets/replyfold.svg)
 
@@ -22,34 +22,48 @@ One ECharts call returned SVG text, a PNG and `structuredContent`. In our OpenCo
 
 ## Install
 
-Use an existing MCP tool with an `outputSchema`. For a working example from scratch, follow the [ECharts walkthrough](docs/guide.md#try-it-with-an-actual-chart).
-
-**1.** Clone the tagged plugin beside your project's `opencode.jsonc`. No build step is required.
-
-```sh
-git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
-```
-
-**2.** Merge this entry into `plugins`. Replace `chart.render_echart` with the exact `server.tool` name from OpenCode. Empty lists enable nothing. Wildcards do not match.
+**Already using an MCP server?** On OpenCode CLI 2.6.6, merge this entry into `plugins` in your project’s `opencode.jsonc` or `opencode.json`. Keep your existing settings. The first download needs network access.
 
 ```json
 {
   "plugins": [
     {
-      "package": "./opencode-mcp-output",
+      "package": "github:remote-controlled-man/opencode-mcp-output#v0.15.0",
       "options": { "tools": ["chart.render_echart"] }
     }
   ]
 }
 ```
 
-**3.** Restart OpenCode. If the chart server is configured, try this prompt in a new session. A real model may incur charges.
+1. Replace `chart.render_echart` with the exact `server.tool` path of one trusted tool with an `outputSchema`. For `tools.maps["read-legend"]` use `maps.read-legend`. Empty lists select nothing. Wildcards do not match.
+2. Restart OpenCode and open a new session. Request a whole result. If you already have the chart server, try the prompt below. A real model may incur charges.
 
 > Use chart.render_echart to draw a bar chart with A = 4 and B = 7. Request SVG and PNG. In Code Mode, return the whole result.
 
 **Check the next request.** With the configuration above and a whole chart result, expect SVG text, a native PNG and JSON containing `svg`. The chat UI may render less. A projection such as `return chart.width` stays a projection. Ambiguous batches pass through unchanged.
 
-The plugin does not register servers or grant permissions. Remove the entry and restart to disable it. [Verify without a model](docs/compatibility.md#run-one-version) · [Troubleshooting](docs/guide.md#troubleshooting)
+The plugin does not register servers or grant permissions. Remove the entry and restart to disable it. [Set up ECharts](docs/guide.md#try-it-with-an-actual-chart) · [Local install](docs/guide.md#local-install) · [Troubleshooting](docs/guide.md#troubleshooting)
+
+## Try it without a model
+
+No API key or MCP server needed. On macOS or Linux, use OpenCode CLI on `PATH`, Python 3.12 (`python3`) and Node 24 with npm. In a scratch directory, get the current source. If you already have the latest checkout, just run the last command there.
+
+```sh
+git clone --depth 1 https://github.com/remote-controlled-man/opencode-mcp-output.git &&
+  cd opencode-mcp-output &&
+  npm run demo
+```
+
+The demo runs the real CLI in temporary projects. It replays a recorded ECharts reply and checks the **next request** locally. On OpenCode 2.6.6 you should see both rows marked `on` carry all three parts.
+
+```text
+Direct      off  SVG  PNG  ---
+Direct      on   SVG  PNG  JSON
+Code Mode   off  ---  PNG  JSON
+Code Mode   on   SVG  PNG  JSON
+```
+
+This checks the checkout. [Verify your own project](docs/guide.md#troubleshooting) separately.
 
 ## Which features should I use?
 

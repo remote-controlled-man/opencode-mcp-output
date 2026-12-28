@@ -2,7 +2,7 @@
 
 [English](guide.md) · [快速安装](../README.zh-CN.md) · [正式版范围](release.zh-CN.md) · [研究结论](research.zh-CN.md)
 
-第一次使用，请先按[安装](#安装)和[图表示例](#图表示例)验证一个工具。只需要完整结果时，到这里就可以停下。
+想先看效果，可以直接跑[本地演示](#本地演示)。已有 MCP 工具时，按[安装](#安装)接入一个可信工具即可。只需要完整结果时，无需开启后续优化。
 
 | 需求 | 从哪里开始 |
 | --- | --- |
@@ -15,42 +15,58 @@
 
 [已测试版本](compatibility.md)包括 OpenCode CLI 2.5.0、2.5.1、2.6.0 和 2.6.6。复现实验建议用 2.6.6。2.4.6 无法在 Code Mode 补回说明文字。
 
-在项目的 `opencode.jsonc` 所在目录下载插件。OpenCode 提供插件 SDK，无需编译。
+### 已有 MCP 服务
 
-```sh
-git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
-```
-
-把插件条目并入已有的 `plugins` 数组。可使用包含 `index.js` 的目录的绝对路径。
+把下面的插件条目合并到项目 `opencode.jsonc` 或 `opencode.json` 的 `plugins` 数组。保留已有服务、插件和权限。这个 [GitHub 包安装方式](https://opencode.ai/docs/plugins/)已在 2.6.6 空项目验证。首次下载需要联网，请等待下载完成。
 
 ```json
 {
   "plugins": [
     {
-      "package": "./opencode-mcp-output",
-      "options": {
-        "tools": ["chart.render_echart"]
-      }
+      "package": "github:remote-controlled-man/opencode-mcp-output#v0.15.0",
+      "options": { "tools": ["chart.render_echart"] }
     }
   ]
 }
 ```
 
-- 工具名要与 OpenCode 目录精确匹配，例如 `tools.maps["read-legend"]` 对应 `maps.read-legend`。空列表不启用任何工具，不支持通配符。插件不会替你注册服务或授予权限。
-- 2.6.6 也可把 `package` 替换成 `github:remote-controlled-man/opencode-mcp-output#v0.15.0`，等待首次下载完成。两种安装方式只选一种。
-- 保存后重启 OpenCode。后文直接包含 `tools` 的配置都是插件的 `options` 内容。要停用整个插件，移除插件条目并重启。
+工具名要与 OpenCode 目录精确匹配，例如 `tools.maps["read-legend"]` 对应 `maps.read-legend`。空列表不启用任何工具，不支持通配符。插件不会替你注册服务或授予权限。保存后重启 OpenCode 并新建会话。后文直接包含 `tools` 的配置都是插件的 `options` 内容。停用时移除插件条目并重启。
+
+### 本地安装
+
+也可把固定版插件下载到项目配置旁，或单独放在版本控制目录之外。
+
+```sh
+git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+```
+
+若目录与配置文件相邻，将上面的 `package` 值换成 `"./opencode-mcp-output"`。也可填写包含 `index.js` 的目录的绝对路径。两种安装方式只选一种。OpenCode 提供插件 SDK，无需编译，也无需在插件目录执行 `npm install`。该标签早于下面的演示命令。
+
+### 本地演示
+
+在 macOS 或 Linux 上准备好 Python 3.12、Node 24、npm 和命令行能找到的 OpenCode CLI。演示使用 Python 标准库。请在临时目录下载 **main 分支最新源码**，已有最新源码时只执行最后一行。
+
+```sh
+git clone --depth 1 https://github.com/remote-controlled-man/opencode-mcp-output.git &&
+  cd opencode-mcp-output &&
+  npm run demo
+```
+
+演示从[图表示例](../examples/opencode.json)读取插件选项，通过临时项目的 `opencode.jsonc` 加载本地插件。它用本机 MCP 服务回放[真实 ECharts 的存档结果](real-tools.md)，每次由本地脚本端点请求一张图。检查 Direct 和 Code Mode 启用前后的独立 SVG、PNG 数据和完整 JSON。两行 `on` 都应显示三项，最后出现 `PASS`。演示本身不需要账号、密钥或下载 ECharts，不会调用模型。
+
+这个演示验证的是隔离项目中的插件，不会加载你项目里的服务，也无法保证模型一定选对工具。要试用真实的图表服务，请继续下一节。
 
 ## 图表示例
 
-还没有 MCP 工具时，可在 macOS 或 Linux 的项目目录中用 Node.js 和 npm 安装测试过的 ECharts 服务。
+在 **main 分支最新源码的根目录**检查[示例配置](../examples/opencode.json)。配置使用固定版本的 GitHub 插件和本地 ECharts 命令。为便于观察三部分输出，默认关闭独立文本去重。在新目录中试用以下命令，如果目录已经存在，后续步骤会停止。
 
 ```sh
-npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
+mkdir replyfold-playground && cd replyfold-playground &&
+  cp ../examples/opencode.json opencode.json &&
+  npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
 ```
 
-检查[示例配置](../examples/opencode.json)，把 `mcp.servers.chart` 合并到项目配置，插件条目只保留一份。生成的 `.mcp/chart/node_modules` 不要提交。示例额外启用了 `deduplicate`，复现 README 的三部分输出时请先删掉这一项。
-
-重启后在新会话中试用以下提示。调用真实模型可能产生费用。想免费验证可直接看[离线验证](#离线验证)。
+已有项目只需合并缺少的条目，在项目根目录执行上面 `npm install` 那一行。插件条目只保留一份。示例使用 macOS 或 Linux 的可执行文件路径。不要提交生成的 `.mcp/chart/node_modules`。在包含配置和 `.mcp` 的目录启动 OpenCode，在新会话中试用以下提示。调用真实模型可能产生费用。想免费验证可直接看[离线验证](#离线验证)。
 
 > 调用 chart.render_echart 一次，绘制 A 为 4、B 为 7 的柱状图。同时请求 SVG 和 PNG。使用 Code Mode 时请返回完整结果。
 
@@ -229,10 +245,14 @@ node restore.mjs < view.json > original.json
 
 | 现象 | 先检查 |
 | --- | --- |
+| 无法运行演示 | 使用 main 分支最新源码。v0.15.0 标签和解包目录没有演示脚本。检查 `opencode --version`、`python3 --version` 和本地回环端口权限。 |
+| 找不到项目工具 | 在项目根目录运行 `opencode debug config --standalone`，私下核对配置来源、精确工具名和可执行文件路径。 |
 | Direct 没有变化 | 工具名、非空输出 Schema、是否已有等价 JSON 文本。 |
 | Code Mode 缺少文字 | 核对 CLI 版本。先只调用一次，去掉日志和额外字段，返回完整对象。 |
-| SVG 只在 JSON 中 | 示例开启了 `deduplicate`。需要独立文本块时删掉该项并重启。 |
+| SVG 只在 JSON 中 | 检查实际插件选项中的 `deduplicate`。旧版示例启用了它。需要独立文本块时删掉该项并重启。 |
 | 引用失效或读到旧数据 | 核对会话、代理和引用。按需重新授权调用来源工具，新结果可能与旧版不同。 |
+
+在本次 2.6.6 空项目测试中，`opencode mcp list --standalone` 和 `opencode plugin list --standalone` 都显示空列表，但实际图表调用成功，下一次请求也包含了三部分。仅凭列表不能判断加载失败。调整权限之前先核对实际调用。反馈问题时请勿粘贴原始配置、令牌或本地路径。
 
 ## 隐私与适用范围
 

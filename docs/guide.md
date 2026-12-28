@@ -8,7 +8,7 @@ The install example is a project configuration. Later examples containing `tools
 
 | Goal | Options and examples |
 | --- | --- |
-| Set up a first tool | [Install](#install) · [Chart walkthrough](#try-it-with-an-actual-chart) · [Missing schemas](#servers-without-an-output-schema) |
+| Set up a first tool | [Install](#install) · [Local demo](#local-demo) · [Chart walkthrough](#try-it-with-an-actual-chart) · [Missing schemas](#servers-without-an-output-schema) |
 | Avoid duplicate text | [Deduplicate](#deduplicate-long-text) · [Compact full text](#compact-repeated-full-text) |
 | Inspect fields or pages | [Read on demand](#read-fields-or-pages-on-demand) · [Select on the first call](#select-fields-in-the-source-call) · [Fallback](#keep-the-full-result-when-no-fields-are-selected) |
 | Choose when to preview | [Automatic preview](#choose-a-preview-after-the-result-arrives) · [Size](#choose-by-size) · [Cache and latency](#use-cache-and-latency-feedback) |
@@ -22,57 +22,86 @@ The install example is a project configuration. Later examples containing `tools
 Tested with OpenCode CLI **2.5.0, 2.5.1, 2.6.0 and 2.6.6**. Use 2.6.6
 to reproduce the experiments. Code Mode caption recovery fails on 2.4.6.
 
-Clone the tagged directory beside your project's `opencode.jsonc`.
+### Existing MCP server
 
-```sh
-git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
-```
-
-Merge the following entry into the existing `plugins` array. Use the
-directory containing `index.js`. An absolute path also works. OpenCode
-provides the plugin SDK. No build or separate package installation is required.
+In an existing project, merge **one** entry into `plugins` in `opencode.jsonc`
+or `opencode.json`. Keep existing servers, plugins and permissions.
+On 2.6.6 we tested this [GitHub package](https://opencode.ai/docs/plugins/)
+from a clean project. Allow the first download to finish.
 
 ```json
 {
   "plugins": [
     {
-      "package": "./opencode-mcp-output",
-      "options": {
-        "tools": ["chart.render_echart"]
-      }
+      "package": "github:remote-controlled-man/opencode-mcp-output#v0.15.0",
+      "options": { "tools": ["chart.render_echart"] }
     }
   ]
 }
 ```
 
-Restart OpenCode. Replace `chart.render_echart` with your exact
-`server.tool` path from the Code Mode catalog. For example, use
-`maps.read-legend` for `tools.maps["read-legend"]`. An empty list enables
-nothing. Wildcards have no effect. This entry does not register a server
-or grant permissions. Remove it and restart to disable the plugin.
+Replace `chart.render_echart` with an exact `server.tool` name from the
+Code Mode catalog. Use `maps.read-legend` for `tools.maps["read-legend"]`.
+An empty list enables nothing. Wildcards do not match. Restart OpenCode
+and open a new session. This entry does not register a server or grant
+permissions. To disable it, remove the entry and restart.
 
-The [OpenCode plugin guide](https://opencode.ai/docs/plugins/) also
-supports Git packages. To install directly from GitHub on 2.6.6, use
-`github:remote-controlled-man/opencode-mcp-output#v0.15.0` as the
-`package` value in place of the directory. Keep the same options.
-Allow the initial download to complete before testing. Use only one entry.
+### Local install
+
+To keep the runtime on disk, clone the tagged directory beside the project
+config or in a separate location outside your version-controlled files.
+
+```sh
+git clone --depth 1 --branch v0.15.0 https://github.com/remote-controlled-man/opencode-mcp-output.git
+```
+
+Replace the `package` value above with `"./opencode-mcp-output"` for a
+sibling directory, or the absolute path to the directory containing
+`index.js`. Do not add a second entry. OpenCode supplies the plugin SDK.
+No build or `npm install` in the plugin directory is needed. This tag
+predates the source demo below.
+
+### Local demo
+
+Use a recent **main branch checkout** with Python 3.12, Node 24, npm and
+the tested `opencode` CLI on `PATH`. The demo uses the Python standard
+library on macOS and Linux. From a scratch directory run the following.
+
+```sh
+git clone --depth 1 https://github.com/remote-controlled-man/opencode-mcp-output.git &&
+  cd opencode-mcp-output &&
+  npm run demo
+```
+
+The demo creates fresh projects and loads a local plugin via `opencode.jsonc`.
+It reads the starter options from [the chart example](../examples/opencode.json)
+and substitutes a local MCP replay of a [recorded ECharts result](real-tools.md).
+A scripted loopback provider requests one chart per run. It compares the
+SVG, PNG data URL and full JSON with Replyfold off and on in each mode.
+Look for `PASS` and all three blocks on both `on` rows. No account, API
+key, ECharts download or model call is needed for the demo itself.
+
+This verifies the checkout in isolation. It does not load your project's
+servers or prove that a model will choose the right tool. Use the next
+section to try an actual server.
 
 ## Try it with an actual chart
 
-The [example configuration](../examples/opencode.json) adds a local
-ECharts MCP server and enables `deduplicate`. Review the file before
-merging it into your project. Use only **one** plugin entry. To reproduce
-the separate SVG, PNG and JSON shown in the README, remove `deduplicate`
-first. With deduplication on, look for the SVG inside the JSON.
-
-Use Node.js and npm. From the project directory, install the tested server
-version once before starting OpenCode.
+From the **current source checkout root**, review the [starter file](../examples/opencode.json).
+It uses the pinned GitHub plugin and a local ECharts executable. It leaves
+deduplication off to show all three blocks. Use a new directory for this
+example. The command chain stops if that directory already exists.
 
 ```sh
-npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
+mkdir replyfold-playground && cd replyfold-playground &&
+  cp ../examples/opencode.json opencode.json &&
+  npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
 ```
 
-The example uses the macOS or Linux executable path. Keep the generated
+For an existing project, merge only the missing entries and run the
+`npm install` line from its root. Use one plugin entry. Start OpenCode
+from the directory containing the config and `.mcp`. The example uses the
+macOS or Linux executable path. Keep the generated
 `.mcp/chart/node_modules` out of version control. In a new OpenCode
 session, try this prompt. A real model may incur charges.
 
@@ -775,11 +804,19 @@ Use the reference from that document.
 
 | Symptom | Check first |
 | --- | --- |
+| Cannot run the demo | Run the demo from a current main branch checkout. The v0.15.0 tag and the unpacked plugin lack the demo script. Check `opencode --version`, `python3 --version` and local loopback access. |
+| Cannot find a project tool | Run `opencode debug config --standalone` from the project root. Inspect the config sources privately. Check the exact name and executable path. |
 | No change in Direct | Verify the exact catalog name and a nonempty output schema. JSON already present as equivalent text needs no extra copy. |
 | Missing text in Code Mode | Return the whole object on a [tested version](compatibility.md). Remove logs, extra fields and duplicate results. Try one call first. |
-| SVG appears only in JSON | Check `deduplicate` in the [downloadable example](../examples/opencode.json). Remove it and restart if block placement matters. |
+| SVG appears only in JSON | Look for `deduplicate` in the active plugin options. Older copies of the chart example enabled it. Remove it and restart if block placement matters. |
 | A read fails or returns a chunk | Use the current session, agent and returned `ref`. Follow `next`. If history is gone, obtain a fresh authorized result. It may differ from the lost one. |
 | A document changed | Reopen the source and verify the new call. A reference addresses a prior result. A hint alone cannot enforce a refresh. |
+
+In our clean 2.6.6 project, `opencode mcp list --standalone` and
+`opencode plugin list --standalone` showed empty lists even though
+the chart ran and the next request contained all three blocks. Treat the
+lists as a clue. Check an actual invocation before changing permissions.
+Never post raw configuration output, tokens or local paths in a bug report.
 
 To isolate the problem, return to the [install configuration](#install) with a schema-declaring server and start a new session. Use [local captures](compatibility.md#run-one-version) to distinguish the next request from what a UI displays.
 

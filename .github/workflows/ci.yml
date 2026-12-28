@@ -117,4 +117,6 @@ jobs:
           archive=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "PLUGIN_DIR=$RUNNER_TEMP/package" >> "$GITHUB_ENV"
+      - name: Check the starter in temporary projects
+        run: npm run demo
       - run: npm run test:compat

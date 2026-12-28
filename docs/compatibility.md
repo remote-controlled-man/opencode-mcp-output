@@ -19,6 +19,22 @@ binary ran. We make no compatibility claim for untested releases.
 The compatibility cases are separate from the
 [real server trials](real-tools.md), which use 2.6.6.
 
+## Four starter checks per version
+
+In addition to the 75 trials, [`npm run demo`](guide.md#local-demo)
+runs Direct and Code Mode with Replyfold off and on in a fresh temporary
+project for each combination. It loads the MCP and plugin entries through
+`opencode.jsonc`. The test harness supplies the loopback endpoint and
+test permissions separately. The CLI sees a local package path, using
+the unpacked archive in CI. It never needs to fetch the GitHub plugin.
+
+The [demo](../tests/demo.py) replays the chart server’s stored reply.
+It verifies the source invocation, original PNG data URL, standalone SVG
+and complete JSON on enabled runs. The off rows show what the host sends
+on its own. This does not measure model behavior or validate the remote
+installation. Use the [real chart walkthrough](guide.md#try-it-with-an-actual-chart)
+to test a live MCP server.
+
 ## What the tests catch
 
 - Eight trials cover two tools, Direct and Code Mode, with each tool
@@ -112,11 +128,12 @@ deps="$(mktemp -d)"
 npm install --prefix "$deps" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "@opencode/cli@$OPENCODE_EXPECT_VERSION"
 node "$deps/node_modules/@opencode/cli/postinstall.mjs"
 export PATH="$deps/node_modules/.bin:$PATH"
+npm run demo
 npm run test:compat
 ```
 
-Change the version before installation to repeat another row. The suite
-uses the checkout by default. Set `PLUGIN_DIR` to the absolute path of
+Change the version before installation to repeat another row. The demo and suite
+use the checkout by default. Set `PLUGIN_DIR` to the absolute path of
 an unpacked plugin to test that copy. Nineteen test methods cover the 75
 client trials. A missing call receipt, wrong program, missing output,
 unexpected exit or timeout fails the test.

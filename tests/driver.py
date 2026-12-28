@@ -216,7 +216,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
 
 def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes=None, prompt=PROMPT,
-        dialogue=None, native=False, deny_source=False):
+        dialogue=None, native=False, deny_source=False, project_file=False):
     """Use a fresh home per trial or continue one isolated dialogue (home, turn, snapshot)."""
     binary = shutil.which("opencode")
     if not binary:
@@ -261,6 +261,17 @@ def run(commands, calls, program, options, setup=None, *, follow=None, max_bytes
         if options is not None:
             package = os.environ.get("PLUGIN_DIR", str(Path(__file__).resolve().parents[1]))
             config["plugins"] = [{"package": package, "options": options}]
+        if project_file:
+            # Exercise project discovery without opening or modifying a user's configuration.
+            if dialogue or getattr(follow, "workspace", None):
+                raise ValueError("Project file checks require a fresh temporary workspace")
+            project = {"mcp": config.pop("mcp")}
+            if "plugins" in config:
+                (work / "opencode-mcp-output").symlink_to(Path(package).resolve(), target_is_directory=True)
+                project["plugins"] = config.pop("plugins")
+                project["plugins"][0]["package"] = "./opencode-mcp-output"
+            with (work / "opencode.jsonc").open("x", encoding="utf-8") as fp:
+                json.dump(project, fp)
         env = {k: os.environ[k] for k in ("PATH", "USER", "LANG", "TMPDIR", "TERM") if k in os.environ}
         env.update({"HOME": tmp, "NO_PROXY": "127.0.0.1", "OPENAI_API_KEY": "sk-local-fixture-only",
                     "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
