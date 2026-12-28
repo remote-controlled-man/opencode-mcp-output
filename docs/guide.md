@@ -491,6 +491,11 @@ Merge these provider settings into your existing OpenCode configuration.
 }
 ```
 
+Keep `transport` explicit for this feature. In the [2.6.6 loopback test](session-state.md),
+both automatic selection and explicit WebSocket stopped with
+`Local refresh requires HTTP`. Ordinary on-demand reads without forced
+refresh could use the socket.
+
 Restart OpenCode, select an OpenAI Responses model and ask in a single
 session. The first question can already use the literal prefix.
 
