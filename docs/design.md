@@ -1,9 +1,28 @@
 # How the plugin matches results
 
+[Configuration](guide.md) · [Release scope](release.md) · [Research](research.md)
+
 One execution hook handles both Direct and Code Mode. The design assumes one
 OpenCode process owns execution. There is no service, persistent plugin
 database or background worker. The design is worth recording because a
 return-shape change would affect existing programs and retained metadata.
+
+## Runtime map
+
+| Module | Responsibility | When it runs |
+| --- | --- | --- |
+| [index.js](../index.js) | Declare `opencode-mcp-output` and bind setup | Plugin load |
+| [reader.mjs](../reader.mjs) | Register the output hook. Optionally register `mcp_output_read` and transform session context | Setup is shared. Reader workflows require `tools` ∩ `onDemand` |
+| [adapter.mjs](../adapter.mjs) | Select successful calls, associate captions and files, serialize JSON and optionally deduplicate | Both routes |
+| [restore.mjs](../restore.mjs) | Build and verify a reversible view, or decode one independently | `compactFullText`, a reader restoring that view, or the standalone decoder |
+| [file.mjs](../file.mjs) | Bind one configured local file and check its version | Experimental `currentFile` workflow |
+| [refresh.mjs](../refresh.mjs) | Schedule a configured extraction through OpenCode and optionally stabilize requests | Experimental `currentFile.refresh` workflow |
+
+With only `tools` configured, setup registers `execute.after` and returns.
+No reader, file binding or transport interception is activated. R1–R3
+below describe the core. R4 is optional. R5–R8 cover experimental paths.
+The [history experiments](research.md#history-compression) run separately
+under `tests/longtext` and are absent from the [package](../package.json).
 
 ## Required behavior
 
@@ -22,7 +41,7 @@ return-shape change would affect existing programs and retained metadata.
 
 [OpenCode's MCP adapter](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/mcp.ts#L137-L149)
 turns the server reply into a JavaScript value and text or file blocks.
-[The entry point](../index.js) registers `execute.after`.
+[The entry point](../index.js) delegates to [setup](../reader.mjs), which registers `execute.after`.
 [The adapter](../adapter.mjs) checks the exact configured name, completion
 state, result shape and schema. Without a schema, the name needs a second
 explicit opt-in. It never reads or changes server permissions.

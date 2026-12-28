@@ -1,8 +1,10 @@
 # Replyfold configuration guide
 
-[English](../README.md) · [简体中文](../README.zh-CN.md) · [Design](design.md) · [Studies](research.md)
+[简体中文](guide.zh-CN.md) · [Quick start](../README.md) · [Release scope](release.md) · [Design](design.md) · [Studies](research.md)
 
-The plugin ID and package name are `opencode-mcp-output`. Start with one trusted tool. All output optimizations are optional.
+The plugin ID and package name are `opencode-mcp-output`. Start with one trusted tool whose **full result** may go to your provider. The install example is the core configuration. Deduplication and the reversible view are independent opt-ins. The reader and file workflows are experimental.
+
+The install example is a project configuration. Later examples containing `tools` directly are the contents of the plugin’s `options` object.
 
 | Goal | Options and examples |
 | --- | --- |
@@ -12,6 +14,7 @@ The plugin ID and package name are `opencode-mcp-output`. Start with one trusted
 | Choose when to preview | [Automatic preview](#choose-a-preview-after-the-result-arrives) · [Size](#choose-by-size) · [Cache and latency](#use-cache-and-latency-feedback) |
 | Ask follow-ups | [Batch reads](#reduce-follow-up-requests) · [Stable reader](#keep-the-reader-stable-and-use-source-cache-hits) · [Reuse](#reuse-a-document-across-questions) |
 | Work with changing files | [Check versions](#check-a-local-file-before-a-follow-up) · [Local refresh](#require-a-local-refresh-before-answering) · [Stable requests](#keep-tools-and-prior-questions-stable) |
+| Diagnose missing output | [Troubleshooting](#troubleshooting) |
 | Review limits | [Privacy and scope](#privacy-and-scope) · [Development](#development) |
 
 ## Install
@@ -54,6 +57,87 @@ supports Git packages. To install directly from GitHub on 2.6.6, use
 `package` value in place of the directory. Keep the same options.
 Allow the initial download to complete before testing. Use only one entry.
 
+## Try it with an actual chart
+
+The [example configuration](../examples/opencode.json) adds a local
+ECharts MCP server and enables `deduplicate`. Review the file before
+merging it into your project. Use only **one** plugin entry. To reproduce
+the separate SVG, PNG and JSON shown in the README, remove `deduplicate`
+first. With deduplication on, look for the SVG inside the JSON.
+
+Use Node.js and npm. From the project directory, install the tested server
+version once before starting OpenCode.
+
+```sh
+npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
+```
+
+The example uses the macOS or Linux executable path. Keep the generated
+`.mcp/chart/node_modules` out of version control. In a new OpenCode
+session, try this prompt. A real model may incur charges.
+
+> Use chart.render_echart once to draw a bar chart with A = 4 and B = 7.
+> Request both SVG and PNG, and return the complete tool result in Code Mode.
+
+For a deterministic test without a model, run the
+[local compatibility checks](compatibility.md#run-one-version).
+A model can choose a different program or extract only selected fields.
+
+### One result
+
+```js
+const chart = await tools.chart.render_echart({
+  option: {
+    xAxis: { type: "category", data: ["A", "B"] },
+    yAxis: { type: "value" },
+    series: [{ type: "bar", data: [4, 7] }]
+  },
+  formats: ["svg", "png"],
+  width: 320, height: 200, devicePixelRatio: 1
+})
+return chart
+```
+
+In Direct mode, the plugin appends JSON text unless a text block already
+encodes the same value. In Code Mode, returning the complete
+object lets the plugin restore the remaining captions. Returning only
+`chart.width` leaves that projection alone. Native files remain in place.
+
+### Several results
+
+```js
+const [a, b] = await Promise.all([
+  tools.chart.render_echart(firstOptions),
+  tools.chart.render_echart(secondOptions)
+])
+return { second: b, first: a }
+```
+
+Use two distinct option objects. When both calls and files match uniquely,
+the plugin adds a label before each tool's text, for example
+`result["second"] · chart.render_echart · files 2`. Array indexes start at
+zero and file numbers at one. It preserves the combined JSON and file order.
+If calls are unselected, results or files repeat, or the program adds logs
+or omits a value, the plugin skips the entire batch.
+[How matching works](design.md)
+
+### Servers without an output schema
+
+For a tool that omits `outputSchema`, list its name in **both** `tools`
+and `allowMissingSchema` in the plugin options.
+
+```json
+{
+  "tools": ["screen.take_screenshot", "pdf.pdf_render_pages"],
+  "allowMissingSchema": ["screen.take_screenshot", "pdf.pdf_render_pages"]
+}
+```
+
+OpenCode can infer an object from JSON-formatted text. The plugin cannot
+distinguish that from server-provided structured data when the schema is
+absent. A plain string matching the source text can participate in a
+batch. A single plain string is left alone.
+
 ## Deduplicate long text
 
 Existing configurations keep the same behavior. To enable deduplication
@@ -79,7 +163,7 @@ if a separate block, its placement or its repetition matters. Remove
 
 ## Compact repeated full text
 
-This is an independent opt-in. To try it with the tested servers, use
+**Advanced opt-in.** This changes the outgoing JSON shape for a single result. To try it with the tested servers, use
 these plugin options and substitute your own catalog names.
 
 ```json
@@ -114,6 +198,11 @@ in the next request. A later resend of every recovered object would
 cost more text tokens overall. [See the measurements and limits](internal.md).
 
 ## Read fields or pages on demand
+
+**Experimental.** This entire section, including previews, reuse and local
+refresh, is optional. Keep the reader off for routine use. When a target
+is known in Code Mode, a projection can avoid an extra model turn.
+See [the trade-offs](release.md#what-to-keep-experimental).
 
 Use this when only some results need inspection. Add exact names to
 `onDemand` and `tools`. It is off by default. These options reproduce the
@@ -162,7 +251,8 @@ the reversible full-text view. The reader needs that same session,
 agent, enabled tool and intact history. Compaction or removal can make
 the reference unavailable. Keep the option off if you need a permanent
 archive or always need the entire result. If OpenCode hides the reader,
-the plugin sends the usual result. This option is unsuitable for redaction.
+ordinary reads keep the usual result. A required [local refresh](#require-a-local-refresh-before-answering)
+stops the turn when the reader is unavailable. This option is unsuitable for redaction.
 
 When you know the target before calling the tool, Code Mode can do the
 selection immediately. This example returns a projection without a
@@ -496,7 +586,7 @@ both automatic selection and explicit WebSocket stopped with
 `Local refresh requires HTTP`. Ordinary on-demand reads without forced
 refresh could use the socket.
 
-Restart OpenCode, select an OpenAI Responses model and ask in a single
+Restart OpenCode, select a streaming OpenAI Responses model and ask in a single
 session. The first question can already use the literal prefix.
 
 > Current file: give the lot on page 7.
@@ -681,83 +771,17 @@ Use the reference from that document.
 }
 ```
 
-## Try it with an actual chart
+## Troubleshooting
 
-The [example configuration](../examples/opencode.json) includes a pinned
-ECharts MCP server and the local plugin with deduplication enabled.
-It needs Node.js and npm. Review
-it before merging it into a project. From the project directory, install
-the example server once before starting OpenCode.
+| Symptom | Check first |
+| --- | --- |
+| No change in Direct | Verify the exact catalog name and a nonempty output schema. JSON already present as equivalent text needs no extra copy. |
+| Missing text in Code Mode | Return the whole object on a [tested version](compatibility.md). Remove logs, extra fields and duplicate results. Try one call first. |
+| SVG appears only in JSON | Check `deduplicate` in the [downloadable example](../examples/opencode.json). Remove it and restart if block placement matters. |
+| A read fails or returns a chunk | Use the current session, agent and returned `ref`. Follow `next`. If history is gone, obtain a fresh authorized result. It may differ from the lost one. |
+| A document changed | Reopen the source and verify the new call. A reference addresses a prior result. A hint alone cannot enforce a refresh. |
 
-```sh
-npm install --prefix .mcp/chart --no-save --no-package-lock --ignore-scripts @ryuk3nd0/echarts-mcp@1.0.0
-```
-
-The example uses the macOS or Linux executable path. Keep the generated
-`.mcp/chart/node_modules` out of version control. In a new OpenCode
-session, try this prompt.
-
-> Use chart.render_echart once to draw a bar chart with A = 4 and B = 7.
-> Request both SVG and PNG, and return the complete tool result in Code Mode.
-
-For a deterministic test without a model, run the
-[local compatibility checks](compatibility.md#run-one-version).
-A model can choose a different program or extract only selected fields.
-
-### One result
-
-```js
-const chart = await tools.chart.render_echart({
-  option: {
-    xAxis: { type: "category", data: ["A", "B"] },
-    yAxis: { type: "value" },
-    series: [{ type: "bar", data: [4, 7] }]
-  },
-  formats: ["svg", "png"],
-  width: 320, height: 200, devicePixelRatio: 1
-})
-return chart
-```
-
-In Direct mode, the plugin appends JSON text unless a text block already
-encodes the same value. In Code Mode, returning the complete
-object lets the plugin restore the remaining captions. Returning only
-`chart.width` leaves that projection alone. Native files remain in place.
-
-### Several results
-
-```js
-const [a, b] = await Promise.all([
-  tools.chart.render_echart(firstOptions),
-  tools.chart.render_echart(secondOptions)
-])
-return { second: b, first: a }
-```
-
-Use two distinct option objects. When both calls and files match uniquely,
-the plugin adds a label before each tool's text, for example
-`result["second"] · chart.render_echart · files 2`. Array indexes start at
-zero and file numbers at one. It preserves the combined JSON and file order.
-If calls are unselected, results or files repeat, or the program adds logs
-or omits a value, the plugin skips the entire batch.
-[How matching works](design.md)
-
-### Servers without an output schema
-
-For a tool that omits `outputSchema`, list its name in **both** `tools`
-and `allowMissingSchema` in the plugin options.
-
-```json
-{
-  "tools": ["screen.take_screenshot", "pdf.pdf_render_pages"],
-  "allowMissingSchema": ["screen.take_screenshot", "pdf.pdf_render_pages"]
-}
-```
-
-OpenCode can infer an object from JSON-formatted text. The plugin cannot
-distinguish that from server-provided structured data when the schema is
-absent. A plain string matching the source text can participate in a
-batch. A single plain string is left alone.
+To isolate the problem, return to the [install configuration](#install) with a schema-declaring server and start a new session. Use [local captures](compatibility.md#run-one-version) to distinguish the next request from what a UI displays.
 
 ## Privacy and scope
 

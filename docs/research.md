@@ -1,8 +1,40 @@
 # Replyfold research index
 
-[Plugin](../README.md) · [Configuration](guide.md) · [Tested OpenCode versions](compatibility.md) · [Original probe](https://github.com/remote-controlled-man/mcp-output-probe)
+[简体中文](research.zh-CN.md) · [Release scope](release.md) · [Configuration](guide.md) · [Tested versions](compatibility.md) · [Original probe](https://github.com/remote-controlled-man/mcp-output-probe)
+
+**Ship output recovery as the core. Keep history compression closed.** The strongest evidence concerns the blocks in OpenCode’s next request. A smaller tool response alone cannot predict a lower bill or a correct answer.
+
+## What the measurements support
+
+| Decision | Observation | Measurement |
+| --- | --- | --- |
+| Preserve complete returns | A chart needed JSON in Direct and SVG text in Code Mode. With the plugin both routes also carried the original PNG. | [Real MCP servers, scripted provider](real-tools.md) |
+| Opt into exact deduplication | 18 non-chart cases saved 48.75% in aggregate. Ten more saved zero. | [Immediate tool text](nonchart.md) |
+| Keep the decoder available | Ten objects were restored. Two short results passed through. Savings were 32.60% against a control that also removed formatting whitespace on eligible results. | [OCR and PDF text counts](internal.md) |
+| Keep field reads experimental | Stopping at the directory saved 5.69%. One field read per eligible result raised the estimate by 34.68%. | [Uncached request sequence](on-demand.md) |
+| Keep visible-document reuse experimental | 36/36 answers matched. Only 4 of 12 dialogues improved on tokens, estimated cost and time together. | [Observed usage and timings](history.md) |
+| Keep ordinary tool definitions | Without host restrictions, the restricted-catalog rule saved zero. Loading schemas on demand added calls. | [Local catalog](catalog.md) · [Discovery](discovery.md) · [中文](discovery.zh-CN.md) · [Counts](discovery-tables.md) |
+
+Each row has a different baseline. A tool-text count omits history and images. A scripted request tests what the client sent. Usage-based cost applies a study’s rates to reported tokens. Simulated cache credit is a separate estimate. Do not add percentages across rows.
+
+## History compression
+
+**Closed for this release.** No general history compressor runs in the plugin. [`reuseDocuments`](guide.md#reuse-a-document-across-questions) handles a repeated result that can be checked against visible content. The studies below instead tried to omit earlier evidence before a question.
+
+| Evidence | Finding | Limit |
+| --- | --- | --- |
+| [Archived GPT-5.5 comparison](live-prefill.md) | Full 11/12 correct, selective 10/12. Selection used 12.24% fewer total tokens and cost 71.04% more at observed cache rates. | Includes two control pairs. On four ordinary questions with missing originals, the model requested none and silently chose a wrong edition once. |
+| [Guarded local replay](guarded-prefill.md) | Keeping uncertain references in full covered the required records in the fixture. | Coverage does not show whether a model will answer correctly. |
+| [Calibrated simulation](calibrated-prefill.md) | Across 52 synthetic windows the adaptive rule sent all 1,442 requests in full. Net saving was 0%. With perfect hindsight, choosing between these two formats saved 0.203%. | Both document sizes used the same discount sequence. The hindsight bound assumes no unexpected repairs and applies only to this replay. |
+| [Local preparation](calibrated-prefill.md#3-can-local-preparation-get-cheaper) | Reuse reduced mean preparation from 25.16 to 1.77 ms across 360 byte-identical pairs in the archived run. | One fixed archive per planner. Timings exclude the network and model. |
+
+Retain the [local planner](../tests/longtext/prefill_fast.py) and [regression checks](../tests/longtext/test_prefill_calibration.py) for reproducibility. Do not schedule another paid pilot on this evidence. See the [reopening criteria](release.md#release-checks).
+
+**Reproduce without a model.** Start with the [recorded long-text samples](longtext-methods.md#check-published-observations) or [replay the cache calculations](calibrated-prefill.md#reproduce-without-a-model) with Python 3.12. Some individual reports also document paid runners. Those are unnecessary for these checks.
 
 ## Find an experiment
+
+### Output and opt-in workflows
 
 | Question | Evidence |
 | --- | --- |
@@ -11,7 +43,13 @@
 | When does reading less help? | [On demand](on-demand.md) · [Batching](cache.md) · [Autonomous reads](choice.md) · [Page ranges](scale.md) · [Live comparisons](live.md) |
 | Can the first call supply the right fields? | [Feedback](feedback.md) · [Projection](first.md) · [Model selection](picks.md) · [Fallback](guarded.md) · [Auto preview](auto.md) |
 | Can a later question safely reuse data? | [Cache hits](stability.md) · [History](history.md) · [Versions](versions.md) · [Decisions](decisions.md) · [Hybrid](hybrid.md) |
-| Can the client enforce freshness or reduce request overhead? | [Refresh](native.md) · [Stable prefixes](prefix.md) · [Restricted catalogs](catalog.md) · [On-demand schemas](discovery.md) |
+| Can the client enforce freshness or reduce request overhead? | [Refresh](native.md) · [Stable prefixes](prefix.md) |
+
+### Research-only experiments
+
+| Question | Evidence |
+| --- | --- |
+| Can the host limit or load tools on demand? | [Restricted catalogs](catalog.md) · [On-demand schemas](discovery.md) |
 | Can sharing resume when output fields are cleared? | [Revocable field lists and retry budgets · EN / 中文](recovery.md) |
 | Does clearing fields remove the need for old evidence? | [Task declarations and silent revocation · EN / 中文](independent.md) |
 | Can we limit the loss from a false declaration? | [First attempts and authority at send time · EN / 中文](ceiling.md) |
@@ -27,9 +65,10 @@
 | Do fixed tools, stable history and one batch beat full input at equal cache coverage? | [Prefill, late reads and recovery · EN / 中文](stable-batch.md) |
 | Can OpenCode reuse a response without paying for history again? | [Native WebSocket, recovery and cache sensitivity · EN / 中文](session-state.md) |
 
-Immediate tool text, estimated request length and billed model usage measure different things. Each study lists its controls, data and limitations. Both catalog studies run locally. Neither changes the installed plugin. [See the discovery data](discovery-tables.md) or [read the Chinese summary](discovery.zh-CN.md).
-
 ## Release notes and study summaries
+
+<details>
+<summary>Earlier releases and individual results, newest first</summary>
 
 **[Study 19 · Can stable tools and history recover cache hits?](prefix.md)**
 
@@ -214,3 +253,5 @@ strings already in its JSON. The sample chart went from 2,477 to **1,292
 text tokens** on both routes, with the complete SVG still in `svg` and
 the native PNG unchanged. Standalone screenshots and PDF calls saved
 zero. These counts compare two plugin configurations using `o200k_base`.
+
+</details>
