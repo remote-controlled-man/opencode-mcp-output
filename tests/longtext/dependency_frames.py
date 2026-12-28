@@ -107,7 +107,7 @@ def price(proc, raw, meta, users, row):
     )
     if not ids:
         require(raw == body and not sample)
-        return
+        return body, ids
     slots = [j for j, x in enumerate(body["input"]) if x != raw["input"][j]]
     require([body["input"][j]["call_id"] for j in slots] == ids)
     start = perf_counter_ns()
@@ -157,9 +157,10 @@ def price(proc, raw, meta, users, row):
     if sample:
         require(row["added"] == 3)
         (Path("audit") / f"{row['case']}-{t}-deps.json").write_text(wire(packet))
+    return body, ids
 
 
-def collect(case):
+def collect(case, observe=None):
     root = Path("audit")
     folder = root / ("json_spaced" if case == "json_spaced" else "json_long")
     rows = []
@@ -207,7 +208,9 @@ def collect(case):
                     }
                     if series == "base":
                         require(row["f"] == int(r[f"f{stage}"]))
-                    price(proc, raw, meta, users, row)
+                    body, ids = price(proc, raw, meta, users, row)
+                    if observe is not None:
+                        observe(row, raw, body, ids, grant)
                     rows.append(row)
         proc.stdin.close()
         require(proc.wait() == 0)

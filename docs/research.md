@@ -19,6 +19,7 @@
 | Can the host repair a miss without resending the whole history? | [Single-result repair and changing OCR rows · EN / 中文](inline.md) |
 | Does one batch prevent losses from repeated repairs? | [Worst-case batch costs and split requests · EN / 中文](batch-restore.md) |
 | Can visible task constraints identify all historical inputs? | [Pre-send dependency checks and late misses · EN / 中文](dependencies.md) |
+| Can consecutive reads transfer only new originals? | [Incremental delivery, prefix costs and state loss · EN / 中文](continuation.md) |
 
 Immediate tool text, estimated request length and billed model usage measure different things. Each study lists its controls, data and limitations. Both catalog studies run locally. Neither changes the installed plugin. [See the discovery data](discovery-tables.md) or [read the Chinese summary](discovery.zh-CN.md).
 
