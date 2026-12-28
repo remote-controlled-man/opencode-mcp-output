@@ -1,0 +1,18 @@
+{
+  "plugins": [
+    {
+      "package": "github:remote-controlled-man/opencode-mcp-output#v1.0.0-rc.1",
+      "options": {
+        "tools": ["chart.render_echart"]
+      }
+    }
+  ],
+  "mcp": {
+    "servers": {
+      "chart": {
+        "type": "local",
+        "command": ["./.mcp/chart/node_modules/.bin/echarts-mcp"]
+      }
+    }
+  }
+}

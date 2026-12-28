@@ -1,0 +1,47 @@
+name: "Trial feedback / 试用反馈"
+description: "Share a success, a surprise or a setup blocker. 试用顺利、结果意外或安装卡住都欢迎。"
+title: "[Trial] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Chinese. This issue is **public**. Use synthetic examples only. Omit secrets, real documents, local paths, raw logs and sensitive security details.
+
+        可用中文或英文。Issue **公开可见**。请只用合成示例，不要粘贴密钥、真实文档、本地路径、原始日志或敏感安全细节。
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: "How did it go? / 试用结果"
+      options:
+        - "Worked as expected / 符合预期"
+        - "Blocked during setup / 安装配置卡住"
+        - "Unexpected output / 输出异常"
+        - "Could not tell / 无法判断"
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: "What did you try? / 试用路径"
+      options:
+        - "Local demo / 本地演示"
+        - "Real tool in Code Mode / 真实工具，Code Mode"
+        - "Real tool in Direct mode / 真实工具，直接调用"
+        - "Both modes with a real tool / 真实工具，两种模式"
+        - "Other or unsure / 其他或不确定"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: "OpenCode version, OS and Replyfold version / CLI 版本、系统和插件版本"
+      description: "Use opencode --version if available. Partial info is fine. 能填多少填多少。"
+      placeholder: "OpenCode 2.6.6 · macOS · Replyfold 1.0.0-rc.1"
+  - type: textarea
+    id: observation
+    attributes:
+      label: "One observation / 一句话说说体验"
+      description: "Which tool or step? Mention PASS, the first blocker or what you saw in the UI or outgoing request. What would you change?"
+      placeholder: "工具或步骤、是否看到 PASS、卡点或改进建议。如试了真实工具，请区分界面显示和实际请求。"
+    validations:
+      required: true

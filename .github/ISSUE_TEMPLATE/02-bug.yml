@@ -1,0 +1,52 @@
+name: "Reproducible bug / 可复现故障"
+description: "Report setup failures, missing output or a wrong match. 报告安装失败、内容缺失或结果关联错误。"
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Chinese. This issue is **public**. Use synthetic examples only. Omit secrets, real documents, local paths, raw logs and sensitive security details.
+
+        可用中文或英文。Issue **公开可见**。请只用合成示例，不要粘贴密钥、真实文档、本地路径、原始日志或敏感安全细节。
+  - type: input
+    id: environment
+    attributes:
+      label: "Versions and OS / 版本与系统"
+      description: "OpenCode, Replyfold tag, OS and MCP tool or demo. 请写明 CLI、插件标签、系统及工具或演示。"
+      placeholder: "2.6.6 · v1.0.0-rc.1 · Linux · chart.render_echart"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: "Where did it happen? / 出错环节"
+      options:
+        - "Install or startup / 安装或启动"
+        - "Local demo / 本地演示"
+        - "Code Mode"
+        - "Direct / 直接调用"
+        - "Both modes / 两种模式"
+        - "Other or unsure / 其他或不确定"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Minimal reproduction / 最小复现步骤"
+      description: "Use a fresh session. List relevant options, synthetic input and steps. Include outputSchema status if known."
+      placeholder: "新会话中的相关选项、合成输入和操作步骤。若已知，请注明工具是否声明 outputSchema。"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "Expected and observed / 预期与实际结果"
+      description: "Which text, image or JSON changed? Distinguish a UI observation from a verified outgoing request."
+      placeholder: "哪些文字、图片或 JSON 有变化？请注明依据是界面、演示还是已核对的请求。安装问题请概述报错。"
+    validations:
+      required: true
+  - type: input
+    id: rollback
+    attributes:
+      label: "After disabling Replyfold / 停用插件后"
+      description: "If already tested, what changed in a new session? No extra paid run needed. 如已测过，请说明新会话有何变化，无需为此付费重试。"

@@ -1,6 +1,6 @@
 {
   "name": "opencode-mcp-output",
-  "version": "0.15.0",
+  "version": "1.0.0-rc.1",
   "description": "Replyfold keeps MCP text, images and structured JSON together in OpenCode Direct and Code Mode.",
   "type": "module",
   "exports": {

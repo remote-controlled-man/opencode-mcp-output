@@ -4,7 +4,7 @@
 
 **Make one promise in a stable release.** For a selected, successful MCP call, carry the supplied text, native files and structured JSON together into OpenCode’s next request when the result can be matched unambiguously. Preserve the program’s return value. When matching fails, leave the output alone.
 
-This is a maintenance recommendation for the v0.15.0 runtime. It introduces no new release, option or migration. Installing the plugin alone selects no tools. For a conservative deployment start with just `tools` and a server that declares `outputSchema`.
+[1.0 RC1](releases/v1.0.0-rc.1.md) proposes this scope for the first stable release. It uses the same six runtime files as v0.15.0. [Trial instructions](try-rc.md) cover installation, feedback and rollback. Installing the plugin alone selects no tools. For a conservative deployment start with just `tools` and a server that declares `outputSchema`.
 
 ## What to support
 
@@ -44,9 +44,15 @@ These settings **already ship**. Keep existing configurations working and leave 
 
 ### Installation and rollback
 
-- **Current pin** · Both READMEs and the chart starter point to `v0.15.0`. The [package check](../tests/package.test.mjs) compares the starter and both snippets. The [demo](guide.md#local-demo) is a source-checkout command added after that tag.
+- **Separate pins** · Regular installs stay on `v0.15.0`. The [trial example](../examples/opencode-rc.json) selects `v1.0.0-rc.1`. The [package check](../tests/package.test.mjs) compares both pairs of snippets and requires identical settings apart from the package reference.
 - **Candidate** · Inspect `npm pack --dry-run --ignore-scripts`. Run the [demo and compatibility suite](compatibility.md#run-one-version) with `PLUGIN_DIR` set to the unpacked candidate. A passing local package test does not verify a GitHub download.
 - **Distribution** · Test the [pinned chart example](guide.md#try-it-with-an-actual-chart) from a fresh project, without a shadowing local plugin. Check both modes, then enable exact deduplication. Only the separate SVG should disappear. Check that removing the entry and restarting restores the host behavior.
 - **Upgrade** · Keep one entry. Save the working package reference and options before changing the pin. To roll back, restore that reference and those options and restart. No automatic version change is needed for existing users.
+
+### Deciding on 1.0
+
+Count independent trial reports by CLI version, platform, tool family and mode. Separate scripted demos from real tool use, and UI observations from inspected requests. Follow up on setup failures as well as missing blocks. Public reports are self-selected and cannot supply an adoption or success rate.
+
+Before promoting RC1, seek independent reports on both routes and at least one non-chart tool. Reproduce failures with synthetic data. Hold promotion for unexplained data loss, incorrect associations, permission regressions or failed rollback. Keep experimental features off by default.
 
 [Runtime modules](design.md#runtime-map) · [Package manifest](../package.json) · [Study archive](research.md#release-notes-and-study-summaries)

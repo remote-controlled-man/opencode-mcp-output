@@ -10,6 +10,8 @@
 
 **让 OpenCode 在同一次模型请求里保留 MCP 工具返回的文字、图片和 JSON。** Replyfold（`opencode-mcp-output`）支持 Direct 和 Code Mode，只处理你指定的工具。无需修改 MCP 服务，JavaScript 拿到的返回值也保持不变。
 
+> **邀请试用 1.0 RC1** · 常用图表、截图、OCR 或文档工具？欢迎[免费试跑](docs/try-rc.zh-CN.md)，[告诉我们哪里好用、哪里卡住了](https://github.com/remote-controlled-man/opencode-mcp-output/issues/new?template=01-trial.yml)。成功的结果也有帮助。[发布说明](https://github.com/remote-controlled-man/opencode-mcp-output/releases/tag/v1.0.0-rc.1)
+
 从一个可信工具开始。插件在本地运行，OpenCode 仍可能把**完整结果**发给模型服务商，并保存嵌套调用的元数据。[隐私与适用范围](docs/guide.zh-CN.md#隐私与适用范围)
 
 ## 为什么有时能看到图，却拿不到 JSON？
@@ -21,6 +23,8 @@
 [查看实测结果](docs/real-tools.md) · [多个结果如何匹配](docs/guide.zh-CN.md#多个结果)
 
 ## 快速安装
+
+以下步骤使用 **v0.15.0**。要试用候选版，请直接按 [RC1 试用指南](docs/try-rc.zh-CN.md)操作。两种方式只保留一份插件条目。
 
 **已经在用 MCP 服务？** 在 OpenCode CLI 2.6.6 中，把下面这一项合并到项目 `opencode.jsonc` 或 `opencode.json` 的 `plugins` 数组中，保留已有配置。首次下载需要联网。
 
@@ -82,6 +86,6 @@ Code Mode   on   SVG  PNG  JSON
 
 ## 验证与贡献
 
-在源码目录使用 Node 24 运行 `npm test`。[本地 CLI 测试](docs/compatibility.md)还需要 Python 3.12，使用脚本端点，覆盖 OpenCode 2.5.0、2.5.1、2.6.0 和 2.6.6。反馈问题时请附 CLI 版本、模式、合成工具结果和缺失的内容，去掉私人提示词和凭据。
+在源码目录使用 Node 24 运行 `npm test`。[本地 CLI 测试](docs/compatibility.md)还需要 Python 3.12，使用脚本端点，覆盖 OpenCode 2.5.0、2.5.1、2.6.0 和 2.6.6。[反馈问题](https://github.com/remote-controlled-man/opencode-mcp-output/issues/new?template=02-bug.yml)时请附 CLI 版本、模式、合成工具结果和缺失的内容，去掉私人提示词和凭据。
 
 [源码与完整文档](https://github.com/remote-controlled-man/opencode-mcp-output) · [设计说明](docs/design.md) · [示例配置](examples/opencode.json) · [MIT 许可](LICENSE)

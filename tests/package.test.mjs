@@ -12,19 +12,35 @@ test("the package exposes the server and ships no test captures", () => {
   assert.equal(import.meta.resolve("opencode-mcp-output"), new URL("../index.js", import.meta.url).href)
 })
 
-test("the chart example and both quick starts select only the chart with default output", () => {
-  const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8")
+const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8")
+const version = JSON.parse(read("package.json")).version
+const source = "github:remote-controlled-man/opencode-mcp-output#v"
+
+function checkSnippet(file, plugin) {
+  const snippet = read(file).match(/```json\n([\s\S]*?)\n```/)
+  assert.ok(snippet, file)
+  assert.deepEqual(JSON.parse(snippet[1]), { plugins: [plugin] }, file)
+}
+
+test("both quick starts use the regular release with only the chart selected", () => {
   const example = JSON.parse(read("examples/opencode.json"))
-  const version = JSON.parse(read("package.json")).version
   const plugin = {
-    package: "github:remote-controlled-man/opencode-mcp-output#v" + version,
+    package: source + (version.includes("-") ? "0.15.0" : version),
     options: { tools: ["chart.render_echart"] },
   }
   assert.deepEqual(example.plugins, [plugin])
   assert.equal(example.mcp.servers.chart.type, "local")
-  for (const file of ["README.md", "README.zh-CN.md"]) {
-    const snippet = read(file).match(/```json\n([\s\S]*?)\n```/)
-    assert.ok(snippet, file)
-    assert.deepEqual(JSON.parse(snippet[1]), { plugins: [plugin] }, file)
-  }
+  for (const file of ["README.md", "README.zh-CN.md"]) checkSnippet(file, plugin)
+})
+
+test("the trial uses the candidate and changes only the package pin", () => {
+  const example = JSON.parse(read("examples/opencode.json"))
+  const trial = JSON.parse(read("examples/opencode-rc.json"))
+  const pin = trial.plugins[0].package
+  assert.match(pin.slice(source.length), /^\d+\.\d+\.\d+-rc\.\d+$/)
+  assert.ok(pin.startsWith(source))
+  if (version.includes("-")) assert.equal(pin, source + version)
+  example.plugins[0].package = pin
+  assert.deepEqual(trial, example)
+  for (const file of ["docs/try-rc.md", "docs/try-rc.zh-CN.md"]) checkSnippet(file, trial.plugins[0])
 })

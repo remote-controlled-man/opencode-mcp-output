@@ -10,6 +10,8 @@
 
 **Keep MCP text, images and JSON together in OpenCode.** Replyfold (`opencode-mcp-output`) restores missing output from selected tools in Direct and Code Mode. The MCP server and the JavaScript return value stay unchanged.
 
+> **Try 1.0 RC1** · Do you use charts, screenshots, OCR or document tools? [Run the free trial](docs/try-rc.md), then [tell us what worked or where you got stuck](https://github.com/remote-controlled-man/opencode-mcp-output/issues/new?template=01-trial.yml). A successful run helps too. [Release notes](https://github.com/remote-controlled-man/opencode-mcp-output/releases/tag/v1.0.0-rc.1)
+
 Start with one trusted tool. The plugin runs locally, but OpenCode can send the **full result** to your model provider and retain nested call metadata. [Privacy and scope](docs/guide.md#privacy-and-scope)
 
 ## What changes in a tool result?
@@ -21,6 +23,8 @@ One ECharts call returned SVG text, a PNG and `structuredContent`. In our OpenCo
 [Inspect the captured results](docs/real-tools.md) · [How multiple calls are matched](docs/guide.md#several-results)
 
 ## Install
+
+The steps here use **v0.15.0**. To test the candidate, use the [RC1 guide](docs/try-rc.md) instead. Keep one plugin entry.
 
 **Already using an MCP server?** On OpenCode CLI 2.6.6, merge this entry into `plugins` in your project’s `opencode.jsonc` or `opencode.json`. Keep your existing settings. The first download needs network access.
 
@@ -82,6 +86,6 @@ A tool without `outputSchema` needs an [explicit exception](docs/guide.md#server
 
 ## Verify and contribute
 
-Run `npm test` from the source checkout with Node 24. The [local CLI suite](docs/compatibility.md) also uses Python 3.12 and a scripted endpoint. It covers OpenCode 2.5.0, 2.5.1, 2.6.0 and 2.6.6. For a bug report, include the CLI version, mode, synthetic tool reply and missing block. Omit private prompts and credentials.
+Run `npm test` from the source checkout with Node 24. The [local CLI suite](docs/compatibility.md) also uses Python 3.12 and a scripted endpoint. It covers OpenCode 2.5.0, 2.5.1, 2.6.0 and 2.6.6. For a [bug report](https://github.com/remote-controlled-man/opencode-mcp-output/issues/new?template=02-bug.yml), include the CLI version, mode, synthetic tool reply and missing block. Omit private prompts and credentials.
 
 [Source and full docs](https://github.com/remote-controlled-man/opencode-mcp-output) · [Design](docs/design.md) · [Example configuration](examples/opencode.json) · [MIT](LICENSE)
