@@ -1,0 +1,13 @@
+mode,trial,kind,questions,fresh_us,fresh_folds,fresh_quotes,fresh_ipc,reuse_us,reuse_folds,reuse_quotes,reuse_ipc,compact
+transfer,1,long,30,1064462,22,52,4015981,60091,1,2,182632,0
+transfer,1,extended,30,570922,0,30,0,47331,0,1,0,0
+cold,1,long,30,1083925,22,52,4015956,93950,1,9,182622,12
+cold,1,extended,30,565591,0,30,0,45608,0,1,0,0
+transfer,2,long,30,940009,22,52,3493278,12722,0,1,0,0
+transfer,2,extended,30,349136,0,30,0,27593,0,1,0,0
+cold,2,long,30,956784,22,52,3493305,78204,1,10,158752,13
+cold,2,extended,30,348192,0,30,0,27868,0,1,0,0
+transfer,3,long,30,1086751,22,52,3514317,61560,1,2,159708,0
+transfer,3,extended,30,497868,0,30,0,39444,0,1,0,0
+cold,3,long,30,1090533,22,52,3514275,102238,1,9,159707,5
+cold,3,extended,30,501671,0,30,0,40037,0,1,0,0

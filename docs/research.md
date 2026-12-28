@@ -20,6 +20,7 @@
 | Does one batch prevent losses from repeated repairs? | [Worst-case batch costs and split requests · EN / 中文](batch-restore.md) |
 | Can visible task constraints identify all historical inputs? | [Pre-send dependency checks and late misses · EN / 中文](dependencies.md) |
 | Can consecutive reads transfer only new originals? | [Incremental delivery, prefix costs and state loss · EN / 中文](continuation.md) |
+| Can measured cache discounts support a 10% saving? | [Calibration, cheaper preparation and the hindsight bound · EN / 中文](calibrated-prefill.md) |
 | When should a long archive stay in full? | [Relative references, prefix discounts and fallback costs · EN / 中文](guarded-prefill.md) |
 | Does GPT-5.5 ask for omitted originals before answering? | [Paid paired check, accuracy and actual cache usage · EN / 中文](live-prefill.md) |
 | Can prefill keep unexpected reads below 3.61% on new named-source tasks? | [Held-out questions, overreading and cost · EN / 中文](named-prefill.md) |
